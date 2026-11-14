@@ -63,8 +63,15 @@ void vector_options::init(emu_options &options)
  * MVEC playback (-vector_playback)
  *
  * Reads a beam-event stream recorded by VecBeamMAME and substitutes it for the emulated beam
- * list, so the same beam events can be rendered by this build for comparison. The format is
- * documented in mame_doc/mvec-format-v1.md; this reader implements v1.0 and v1.1.
+ * list, so the same beam events can be rendered by this build for comparison. This reader
+ * implements v1.0, v1.1 and v1.2. (The mame_doc/mvec-format-v1.md the original
+ * comment pointed at has never existed in this repository; the format's only specification is
+ * the recorder in VecBeamMAME's own vector.cpp.)
+ *
+ * v1.2 widened the frame header from 36 to 48 bytes, adding the publication time of the beam
+ * list and an out-of-band flag, and it records EVERY beam-list publication rather than only the
+ * ones that land on an emulated screen update. Playback is therefore paced from the recorded
+ * timeline rather than one frame per screen update - see advance_by_time().
  *
  * Recording is deliberately not implemented, and every field the stock point struct has no
  * home for - beam energy, the per-point sweep timestamps, the line-cap terminus bits and the
@@ -76,9 +83,10 @@ namespace {
 
 constexpr u32 MVEC_FRAME_MAGIC = 0x4d415246U; // "FRAM" in little-endian byte order
 constexpr u16 MVEC_VERSION_MAJOR = 1;
-constexpr u16 MVEC_VERSION_MINOR = 1;
+constexpr u16 MVEC_VERSION_MINOR = 2;
 constexpr u32 MVEC_POINT_SIZE = 66U;
-constexpr u32 MVEC_PAYLOAD_HEADER_SIZE = 36U;
+constexpr u32 MVEC_PAYLOAD_HEADER_1_1 = 36U;
+constexpr u32 MVEC_PAYLOAD_HEADER_1_2 = 48U;
 constexpr u64 MVEC_INVALID_POSITION = ~u64(0);
 
 // Reads little-endian fields out of one frame payload. The format has no field tags, so a
@@ -142,18 +150,25 @@ public:
 		poll_tool();
 
 		u64 target;
+		bool reseek = false;
 		if (m_pending != MVEC_INVALID_POSITION)
 		{
 			target = m_pending;
 			m_pending = MVEC_INVALID_POSITION;
+			reseek = true;
 		}
 		else if (m_position == MVEC_INVALID_POSITION)
 		{
 			target = 0;
+			reseek = true;
+		}
+		else if (m_paused)
+		{
+			target = m_position;
 		}
 		else
 		{
-			target = m_paused ? m_position : m_position + 1U;
+			target = advance_by_time();
 		}
 
 		if (target >= m_index.size())
@@ -164,6 +179,7 @@ public:
 			if ((m_at_end_action == 2) && !m_index.empty())
 			{
 				target = 0;
+				reseek = true;
 				announce("Looped");
 			}
 			else
@@ -182,6 +198,15 @@ public:
 			}
 		}
 
+		// A seek moves the play clock to where the new frame sits on the timeline. Without this
+		// the interval the old position had already banked would be spent at the new one, so a
+		// Go to would be followed by a burst of frames or by a stall.
+		if (reseek)
+		{
+			m_play_origin = m_index[target].publish_seconds;
+			m_play_updates = 0;
+		}
+
 		if (target != m_position)
 		{
 			load(target);
@@ -191,9 +216,8 @@ public:
 		emit(dest, capacity, count, visarea);
 	}
 
-	// The stream's own frame rate. Playback advances one MVEC frame per screen update, so this
-	// only matches real time if the driver runs at the recorded rate; the constructor warns when
-	// it does not.
+	// The stream's own frame rate, for anything that wants to report it. Playback itself is paced
+	// from the per-frame timeline built in build_timeline(), not from this.
 	attotime frame_period() const
 	{
 		return (m_frame_period > 0) ? attotime(0, m_frame_period) : m_owner.screen().frame_period();
@@ -206,7 +230,13 @@ private:
 		u64 content_frame = MVEC_INVALID_POSITION;
 		u32 point_count = 0;
 		rectangle visarea;
+		// Seconds on the recorder's machine clock. Read from the frame for 1.2; synthesised at
+		// the recorded frame period for 1.0 and 1.1, which have no per-frame timestamp. double
+		// rather than attotime because this is only ever differenced against the play clock, and
+		// an attosecond count does not fit in 64 bits past 9.2 seconds of stream.
+		double publish_seconds = 0.0;
 		bool stale = false;
+		bool out_of_band = false;
 	};
 
 	//----------------------------------------------------------------------------------------
@@ -267,6 +297,7 @@ private:
 			fatalerror("MVEC header is truncated\n");
 		if (major != MVEC_VERSION_MAJOR || minor > MVEC_VERSION_MINOR || endian != 0x12345678U)
 			fatalerror("MVEC format version or byte order is unsupported\n");
+		m_minor = minor;
 		const std::string system = read_file_string();
 		const std::string device = read_file_string();
 		// Version 1.0 predates the recorded frame period.
@@ -281,7 +312,47 @@ private:
 		build_index();
 		if (m_frame_period <= 0)
 			m_frame_period = infer_frame_period();
+		build_timeline();
 		report_rate();
+	}
+
+	// 1.2 carries 12 more bytes of frame header than 1.1 and 1.0 do.
+	u32 payload_header_size() const
+	{
+		return (m_minor >= 2) ? MVEC_PAYLOAD_HEADER_1_2 : MVEC_PAYLOAD_HEADER_1_1;
+	}
+
+	// Spends one screen update of display time against the recorded timeline and returns the
+	// newest frame that has been published by then, or m_index.size() at end of stream.
+	//
+	// 1.2 records every beam-list publication, not only the ones that land on an emulated screen
+	// update: 40.3% of starwars3.mvec's frames and 18.8% of mhavoc_service2.mvec's are out of
+	// band. Serving one frame per screen update would run those two streams at 0.60x and 0.81x.
+	//
+	// When several publications fall inside one update the newest one REPLACES the ones before it
+	// rather than adding to them. An MVEC frame is a complete beam list and not an increment, so
+	// concatenating two of them would draw the same vectors twice and brighten the image. The
+	// out-of-band publications are there to pace VecBeamMAME's beam time window, which this build
+	// has no equivalent of; here they only carry the cadence.
+	u64 advance_by_time()
+	{
+		++m_play_updates;
+		const double clock = m_play_origin
+				+ double(m_play_updates) * m_owner.screen().frame_period().as_double();
+		// A seek leaves the origin part way along the timeline, so the clock is a sum of two
+		// roundings where a frame's timestamp is one, and the two can disagree by an ulp. A
+		// nanosecond of slack covers that with six orders of magnitude to spare against the
+		// millisecond intervals a publication is actually spaced by.
+		const double clock_eps = clock + 1e-9;
+		u64 target = m_position;
+		while ((target + 1U < m_index.size()) && (m_index[target + 1U].publish_seconds <= clock_eps))
+			++target;
+		// End of stream is the clock running past the last frame's own display time. It can no
+		// longer be "the index ran out", because the walk above stops at the last frame.
+		if ((target + 1U >= m_index.size())
+				&& (clock > m_index.back().publish_seconds + nominal_period()))
+			return m_index.size();
+		return target;
 	}
 
 	void build_index()
@@ -314,12 +385,19 @@ private:
 			index_entry entry;
 			entry.offset = offset;
 			entry.stale = bool(flags & 1U);
+			entry.out_of_band = bool(flags & 4U);
 			reader.get_u32(); // generation: recorded, not used here
+			if (m_minor >= 2)
+			{
+				const s32 seconds = reader.get_i32();
+				const s64 attoseconds = reader.get_i64();
+				entry.publish_seconds = double(seconds) + double(attoseconds) / double(ATTOSECONDS_PER_SECOND);
+			}
 			entry.visarea.min_x = reader.get_i32(); entry.visarea.max_x = reader.get_i32();
 			entry.visarea.min_y = reader.get_i32(); entry.visarea.max_y = reader.get_i32();
 			entry.point_count = reader.get_u32();
 			if (entry.point_count > MAX_POINTS
-					|| payload_size != MVEC_PAYLOAD_HEADER_SIZE + entry.point_count * MVEC_POINT_SIZE)
+					|| payload_size != payload_header_size() + entry.point_count * MVEC_POINT_SIZE)
 				fatalerror("MVEC frame payload size is invalid at frame %d\n", int(expected));
 			if (entry.stale)
 			{
@@ -337,7 +415,40 @@ private:
 		m_input.clear();
 		if (m_index.empty())
 			fatalerror("MVEC file contains no frames\n");
-		osd_printf_info("MVEC: indexed %d frames\n", int(m_index.size()));
+		if (m_minor >= 2)
+		{
+			size_t out_of_band = 0;
+			for (const index_entry &entry : m_index)
+				if (entry.out_of_band) ++out_of_band;
+			osd_printf_info("MVEC: indexed %d frames, %d of them (%.1f%%) published out of band\n",
+					int(m_index.size()), int(out_of_band), 100.0 * double(out_of_band) / double(m_index.size()));
+		}
+		else
+		{
+			osd_printf_info("MVEC: indexed %d frames\n", int(m_index.size()));
+		}
+	}
+
+	// 1.0 and 1.1 have no per-frame timestamp, and every frame in them did land on a screen
+	// update, so a frame's publication time is its index times the recorded period. Giving those
+	// streams a synthetic timeline lets one advance path drive every version: it reduces to the
+	// old one-frame-per-screen-update behaviour when the driver runs at the recorded rate, and
+	// corrects the speed instead of only warning about it when it does not.
+	void build_timeline()
+	{
+		if (m_minor >= 2)
+			return;
+		const double period = nominal_period();
+		for (size_t i = 0; i < m_index.size(); ++i)
+			m_index[i].publish_seconds = double(i) * period;
+	}
+
+	// The period one screen update of THIS driver is billed at when the stream runs out of
+	// timeline, and the step for the synthetic one above.
+	double nominal_period() const
+	{
+		return (m_frame_period > 0) ? attotime(0, m_frame_period).as_double()
+				: m_owner.screen().frame_period().as_double();
 	}
 
 	// A stale frame carries no points and re-displays the last content frame, so seeking to one
@@ -386,6 +497,10 @@ private:
 			fatalerror("MVEC frame sequence mismatch at frame %d\n", int(index));
 		reader.get_u32(); // flags: already known from the index
 		reader.get_u32(); // generation
+		if (m_minor >= 2)
+		{
+			reader.get_i32(); reader.get_i64(); // publication time: already in the index
+		}
 		m_visarea.min_x = reader.get_i32(); m_visarea.max_x = reader.get_i32();
 		m_visarea.min_y = reader.get_i32(); m_visarea.max_y = reader.get_i32();
 		const u32 count = reader.get_u32();
@@ -461,9 +576,9 @@ private:
 			if (entry.stale || !entry.point_count)
 				continue;
 
-			// frame marker and size (8) + payload header (36) + the point fields ahead of t0 (25)
+			// frame marker and size (8) + payload header + the point fields ahead of t0 (25)
 			m_input.clear();
-			m_input.seekg(entry.offset + std::streamoff(69));
+			m_input.seekg(entry.offset + std::streamoff(8 + payload_header_size() + 25));
 			u8 bytes[12];
 			if (!read_exact(bytes, sizeof(bytes)))
 				continue;
@@ -497,9 +612,9 @@ private:
 		return period;
 	}
 
-	// Playback advances one recorded frame per screen update, so a driver running at a different
-	// rate than the recording plays it back at the wrong speed. This is easy to miss by eye over
-	// a short clip and fatal to a side-by-side comparison, so say so loudly.
+	// Playback follows the recorded timeline, so a driver whose rate differs from the recording
+	// no longer plays it back at the wrong speed. It does still resample it, and that is easy to
+	// miss by eye over a short clip and fatal to a side-by-side comparison, so say so.
 	void report_rate()
 	{
 		if (m_frame_period <= 0)
@@ -516,9 +631,10 @@ private:
 		if (std::fabs(recorded - current) > 0.5)
 		{
 			osd_printf_warning("MVEC: stream was recorded at %f Hz but this screen runs at %f Hz."
-					" Playback advances one recorded frame per screen update, so it will run %s"
-					" than the recording\n",
-					recorded, current, (current < recorded) ? "slower" : "faster");
+					" Playback keeps real time by following the recorded timeline, but this screen %s\n",
+					recorded, current,
+					(current < recorded) ? "cannot show every recorded frame"
+							: "shows some of them more than once");
 		}
 	}
 
@@ -632,6 +748,17 @@ private:
 	std::vector<point> m_cached;
 	rectangle m_visarea;
 	attoseconds_t m_frame_period = 0;
+	// Where playback has got to on the recorded timeline, in the same seconds as
+	// index_entry::publish_seconds: m_play_origin + m_play_updates screen periods. Counting the
+	// updates and multiplying, rather than adding a period per update, is what makes a 1.0 or 1.1
+	// stream reproduce the old one-frame-per-update behaviour exactly: its synthetic timestamp is
+	// double(index) * period, so the clock hits it bit for bit. Accumulating instead drifts by an
+	// ulp or two and shows up as the odd duplicated or dropped frame - 3 skips and 2 holds over
+	// starwars.mvec's 16260 frames, which is invisible by eye and still wrong for a build whose
+	// only purpose is side-by-side comparison.
+	double m_play_origin = 0.0;
+	u64 m_play_updates = 0;
+	u16 m_minor = 0;
 	u64 m_position = MVEC_INVALID_POSITION;
 	u64 m_pending = MVEC_INVALID_POSITION;
 	u64 m_cached_frame = MVEC_INVALID_POSITION;
