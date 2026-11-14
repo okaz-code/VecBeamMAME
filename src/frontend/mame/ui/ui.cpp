@@ -656,7 +656,11 @@ void mame_ui_manager::display_startup_screens(bool first_time)
 	const int maxstate = 3;
 	int const str = machine().options().seconds_to_run();
 	bool show_gameinfo = !machine().options().skip_gameinfo();
-	bool show_warnings = true;
+	// VecBeamMAME: let -skip_gameinfo suppress the startup warning screen too.
+	// Upstream only lets ui.ini's skip_warnings hide repeated imperfect-emulation
+	// notices, so machines with an undumped ROM (the Namco 56XX/58XX I/O MCUs,
+	// for instance) stop for a keypress on every single launch.
+	bool show_warnings = !machine().options().skip_gameinfo();
 	bool video_none = strcmp(downcast<osd_options &>(machine().options()).video(), OSDOPTVAL_NONE) == 0;
 
 	// disable everything if we are using -str for 300 or fewer seconds, or if we're the empty driver,
