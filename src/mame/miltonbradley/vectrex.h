@@ -76,6 +76,7 @@ protected:
 	TIMER_CALLBACK_MEMBER(imager_coast);
 	TIMER_CALLBACK_MEMBER(lightpen_trigger);
 	TIMER_CALLBACK_MEMBER(refresh);
+	TIMER_CALLBACK_MEMBER(screen_hold);
 	TIMER_CALLBACK_MEMBER(zero_integrators);
 	TIMER_CALLBACK_MEMBER(update_analog);
 	TIMER_CALLBACK_MEMBER(update_blank);
@@ -164,6 +165,7 @@ private:
 	int m_pen_x = 0;
 	int m_pen_y = 0;
 	emu_timer *m_refresh = nullptr;
+	emu_timer *m_screen_hold = nullptr;      // keeps the screen's own VBLANK back while a followed pass runs long
 	bool m_screen_follows_refresh = false;   // screen frame period / VBLANK currently driven by refresh()
 	bool m_screen_follow_allowed = false;    // off while MVEC records or plays back (see video_start)
 	emu_timer *m_zero_integrators_timer = nullptr;
