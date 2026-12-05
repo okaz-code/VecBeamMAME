@@ -59,17 +59,21 @@ void vectrex_state::vectrex_map(address_map &map)
 }
 
 static INPUT_PORTS_START(vectrex)
+	// The sticks move by the key delta once per frame update, and the BIOS Joy_Digital only reports a
+	// direction about 80 counts from centre. At the stock 30 (15 a step after the 50% sensitivity)
+	// that took six updates: about 100 ms at 60 Hz, and up to 150 ms with the screen following the
+	// game's own pass rate (30 to 50 Hz). 60 crosses it in three. A real analog stick is unaffected.
 	PORT_START("CONTR1X")
-	PORT_BIT(0xff, 0x80, IPT_AD_STICK_X) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(30)
+	PORT_BIT(0xff, 0x80, IPT_AD_STICK_X) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(60)
 
 	PORT_START("CONTR1Y")
-	PORT_BIT(0xff, 0x80, IPT_AD_STICK_Y) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(30) PORT_REVERSE
+	PORT_BIT(0xff, 0x80, IPT_AD_STICK_Y) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(60) PORT_REVERSE
 
 	PORT_START("CONTR2X")
-	PORT_BIT(0xff, 0x80, IPT_AD_STICK_X) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(30) PORT_PLAYER(2)
+	PORT_BIT(0xff, 0x80, IPT_AD_STICK_X) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(60) PORT_PLAYER(2)
 
 	PORT_START("CONTR2Y")
-	PORT_BIT(0xff, 0x80, IPT_AD_STICK_Y) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(30) PORT_REVERSE PORT_PLAYER(2)
+	PORT_BIT(0xff, 0x80, IPT_AD_STICK_Y) PORT_MINMAX(0,0xff) PORT_SENSITIVITY(50) PORT_KEYDELTA(60) PORT_REVERSE PORT_PLAYER(2)
 
 	PORT_START("BUTTONS")
 	PORT_BIT(0x01, IP_ACTIVE_LOW, IPT_BUTTON1) PORT_PLAYER(1)
