@@ -39,7 +39,7 @@ jobs:
             cc: clang
             cxx: clang++
             subtarget: mame
-            executable: mame
+            executable: vbmame
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@main

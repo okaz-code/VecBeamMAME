@@ -34,7 +34,7 @@ jobs:
             cc: gcc
             cxx: g++
             subtarget: mame
-            executable: mame
+            executable: vbmame
           - compiler: clang-x64
             os: windows-latest
             msys: CLANG64
@@ -52,7 +52,7 @@ jobs:
             cc: clang
             cxx: clang++
             subtarget: mame
-            executable: mame
+            executable: vbmame
     runs-on: ${{ matrix.os }}
     defaults:
       run:

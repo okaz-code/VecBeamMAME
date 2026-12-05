@@ -36,12 +36,12 @@ jobs:
         TOOLS: 1
       run: make -j2
     - name: Validate
-      run: ./mame -validate
+      run: ./vbmame -validate
     - uses: actions/upload-artifact@main
       with:
-        name: mame-macos-${{ github.sha }}
+        name: vbmame-macos-${{ github.sha }}
         path: |
-          mame
+          vbmame
           chdman
           unidasm
         if-no-files-found: error
