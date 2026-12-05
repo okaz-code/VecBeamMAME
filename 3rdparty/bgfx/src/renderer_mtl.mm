@@ -838,6 +838,12 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 
 		void shutdown()
 		{
+			// Resource updates pending at shutdown leave a blit encoder open, since submit is skipped
+			// once RendererShutdownBegin has run.
+			endEncoding();
+			m_cmd.kick(false, true);
+			m_commandBuffer = 0;
+
 			m_occlusionQuery.postReset();
 			m_gpuTimer.shutdown();
 
@@ -1157,8 +1163,7 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 #if BX_PLATFORM_OSX
             m_blitCommandEncoder = getBlitCommandEncoder();
             m_blitCommandEncoder.synchronizeResource(m_screenshotTarget);
-            m_blitCommandEncoder.endEncoding();
-            m_blitCommandEncoder = 0;
+            endBlitEncoding();
 #endif  // BX_PLATFORM_OSX
 
 			m_cmd.kick(false, true);
@@ -2471,7 +2476,10 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 					m_commandBuffer = m_cmd.alloc();
 				}
 
+				// Retained, since it can stay open past the end of renderFrame's autorelease pool
+				// when submit is skipped (e.g. resource updates pending at shutdown).
 				m_blitCommandEncoder = m_commandBuffer.blitCommandEncoder();
+				retain(m_blitCommandEncoder);
 			}
 
 			return m_blitCommandEncoder;
@@ -2491,10 +2499,15 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 				m_computeCommandEncoder = 0;
 			}
 
+			endBlitEncoding();
+		}
+
+		void endBlitEncoding()
+		{
 			if (0 != m_blitCommandEncoder)
 			{
 				m_blitCommandEncoder.endEncoding();
-				m_blitCommandEncoder = 0;
+				MTL_RELEASE(m_blitCommandEncoder);
 			}
 		}
 
@@ -3907,11 +3920,7 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 			}
 		}
 
-		if (0 != m_blitCommandEncoder)
-		{
-			m_blitCommandEncoder.endEncoding();
-			m_blitCommandEncoder = 0;
-		}
+		endBlitEncoding();
 	}
 
 	void RendererContextMtl::submit(Frame* _render, ClearQuad& _clearQuad, TextVideoMemBlitter& _textVideoMemBlitter)
@@ -3930,11 +3939,7 @@ BX_STATIC_ASSERT(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNa
 
 		m_gpuTimer.addHandlers(m_commandBuffer);
 
-		if (m_blitCommandEncoder)
-		{
-			m_blitCommandEncoder.endEncoding();
-			m_blitCommandEncoder = 0;
-		}
+		endBlitEncoding();
 
 		updateResolution(_render->m_resolution);
 
