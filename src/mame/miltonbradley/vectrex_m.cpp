@@ -240,6 +240,10 @@ void vectrex_base_state::screen_configuration()
 void vectrex_base_state::via_irq(int state)
 {
 	m_maincpu->set_input_line(M6809_IRQ_LINE, state);
+
+	// The VIA /IRQ output is also on the cartridge port; Vectorblade-style carts use it as a bank line.
+	if (m_cart)
+		m_cart->write_irq(state);
 }
 
 
@@ -461,7 +465,10 @@ void vectrex_state::machine_start()
 	if (m_cart->exists())
 	{
 		// install cart accesses
-		if (m_cart->get_type() == VECTREX_SRAM)
+		if (m_cart->get_type() == VECTREX_VB)
+			// Vectorblade-style flash: the cart decodes $0000-$BFFF (48KiB per bank), reads and flash commands
+			m_maincpu->space(AS_PROGRAM).install_readwrite_handler(0x0000, 0xbfff, read8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::read_rom)), write8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::write_ram)));
+		else if (m_cart->get_type() == VECTREX_SRAM)
 			m_maincpu->space(AS_PROGRAM).install_readwrite_handler(0x0000, 0x7fff, read8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::read_rom)), write8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::write_ram)));
 		else
 			m_maincpu->space(AS_PROGRAM).install_read_handler(0x0000, 0x7fff, read8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::read_rom)));

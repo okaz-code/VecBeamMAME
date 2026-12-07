@@ -192,6 +192,7 @@ void vectrex_base_state::vectrex_cart(device_slot_interface &device)
 	device.option_add_internal("vec_rom",    VECTREX_ROM_STD);
 	device.option_add_internal("vec_rom64k", VECTREX_ROM_64K);
 	device.option_add_internal("vec_sram",   VECTREX_ROM_SRAM);
+	device.option_add_internal("vec_vb",     VECTREX_ROM_VB);
 }
 
 void vectrex_base_state::vectrex_base(machine_config &config)

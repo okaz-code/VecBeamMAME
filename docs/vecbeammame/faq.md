@@ -215,6 +215,26 @@ first one.
 
 The rest will follow when there is room for it.
 
+## Does it run 256 KB Vectrex ROMs?
+
+**Yes, for Vectorblade-style flash carts.**  Stock MAME refuses anything over 64 KB.
+VecBeamMAME also accepts images larger than 64 KB and up to 256 KB, and treats them as the
+flash cart Malban built for Vectorblade, which the `_Flash.bin` editions of the Dead Pixel
+Crew collection target.
+
+- Four 64 KB banks, of which the console sees `$0000-$BFFF`.  The bank is PB6 plus the
+  VIA `/IRQ` line on the cartridge port, which games pull low on purpose to switch.
+- The flash is an SST39SF020A.  Games that save write records to it, and they are kept in
+  `nvram/vectrex/<rom name>.nv`.  Only the sectors the game has written are stored, so the
+  program itself always comes from the ROM file.
+
+```
+vbmame vectrex -cart Arcane_0.5.17_Flash.bin
+```
+
+How cartridge hardware decodes `$8000-$BFFF` has not been checked on a real console; the
+mapping follows the ROMs themselves and Malban's vecx.
+
 ## What monitor is used as the reference?
 
 The Liquid Retina XDR display built into a MacBook Pro (M5), with a TCL 32R84

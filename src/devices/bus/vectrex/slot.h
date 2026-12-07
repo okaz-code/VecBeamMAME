@@ -18,7 +18,8 @@ enum
 {
 	VECTREX_STD = 0,
 	VECTREX_64K,
-	VECTREX_SRAM
+	VECTREX_SRAM,
+	VECTREX_VB      // Vectorblade-style 256KiB flash: 4 x 64KiB banks, $0000-$BFFF, PB6 + /IRQ select
 };
 
 // 3D setup
@@ -42,6 +43,11 @@ public:
 	virtual uint8_t read_rom(offs_t offset) { return 0xff; }
 	virtual void write_ram(offs_t offset, uint8_t data) { }
 	virtual void write_bank(uint8_t data) { }
+	virtual void write_irq(int state) { }
+
+	// flash persistence (Vectorblade-style carts): one bit per 4KiB sector written since the ROM was loaded
+	virtual uint64_t flash_written_sectors() const { return 0; }
+	virtual void set_flash_written_sectors(uint64_t mask) { }
 
 	void rom_alloc(uint32_t size);
 	uint8_t* get_rom_base() { return m_rom; }
@@ -69,7 +75,7 @@ public:
 
 	// device_image_interface implementation
 	virtual std::pair<std::error_condition, std::string> call_load() override;
-	virtual void call_unload() override { }
+	virtual void call_unload() override;
 
 	virtual bool is_reset_on_load() const noexcept override { return true; }
 	virtual const char *image_interface() const noexcept override { return "vectrex_cart"; }
@@ -85,6 +91,7 @@ public:
 	uint8_t read_rom(offs_t offset);
 	void write_ram(offs_t offset, uint8_t data);
 	void write_bank(uint8_t data);
+	void write_irq(int state);
 
 protected:
 	// device_t implementation

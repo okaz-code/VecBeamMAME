@@ -189,6 +189,25 @@ MINE STORM のオーバーレイは Vectrex の中でも一番凝った作りで
 
 余裕ができたら残りも作りたいとは思っています。
 
+## 256KB の Vectrex ROM は動きますか？
+
+**Vectorblade 方式のフラッシュカートなら動きます。** 素の MAME は 64KB を超える ROM を
+受け付けません。VecBeamMAME は 64KB を超え 256KB 以下のイメージも受け付け、Malban 氏が
+Vectorblade 用に作ったフラッシュカートとして扱います。Dead Pixel Crew のコレクションの
+`_Flash.bin` 版がこの方式です。
+
+- 64KB のバンクが 4 つあり、本体から見えるのは `$0000-$BFFF`。バンクは PB6 と、カート端子に
+  出ている VIA の `/IRQ` で選びます。ゲームは切り替えるために、わざと `/IRQ` を low にします。
+- フラッシュは SST39SF020A です。ゲームがセーブすると `nvram/vectrex/<ROM 名>.nv` に残ります。
+  保存するのはゲームが書き換えたセクタだけなので、プログラム部分は常に ROM ファイルから読みます。
+
+```
+vbmame vectrex -cart Arcane_0.5.17_Flash.bin
+```
+
+実機のカートが `$8000-$BFFF` をどうデコードしているかは確認していません。割り当ては ROM の
+中身と Malban 氏の vecx に合わせています。
+
 ## リファレンスにしているモニタは？
 
 MacBook Pro (M5) 内蔵の Liquid Retina XDR ディスプレイです。

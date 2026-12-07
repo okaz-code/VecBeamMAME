@@ -10,6 +10,24 @@
 #include "emu.h"
 #include "slot.h"
 
+#include "multibyte.h"
+
+namespace {
+
+// Vectorblade-style flash carts: up to 4 banks of 64KiB, of which the CPU sees $0000-$BFFF
+constexpr uint32_t VB_FLASH_SIZE = 0x40000;
+constexpr uint32_t VB_SECTOR_SIZE = 0x1000;
+
+// Battery file: magic, then a little-endian 64-bit mask of the 4KiB sectors the game has erased
+// or programmed, then the whole flash image. Only the marked sectors are restored on load, so
+// the program code always comes from the ROM file even if a new build keeps the same file name.
+constexpr char VB_NV_MAGIC[8] = { 'V', 'B', 'F', 'L', 'A', 'S', 'H', 0 };
+constexpr uint32_t VB_NV_HEADER = 16;
+
+bool is_vb_size(uint64_t size) { return size > 0x10000 && size <= VB_FLASH_SIZE; }
+
+} // anonymous namespace
+
 //**************************************************************************
 //  GLOBAL VARIABLES
 //**************************************************************************
@@ -105,7 +123,8 @@ static const vectrex_slot slot_list[] =
 {
 	{ VECTREX_STD,    "vec_rom" },
 	{ VECTREX_64K,    "vec_rom64k" },
-	{ VECTREX_SRAM,   "vec_sram" }
+	{ VECTREX_SRAM,   "vec_sram" },
+	{ VECTREX_VB,     "vec_vb" }
 };
 
 #if 0
@@ -142,11 +161,20 @@ std::pair<std::error_condition, std::string> vectrex_cart_slot_device::call_load
 	{
 		uint32_t const size = !loaded_through_softlist() ? length() : get_software_region_length("rom");
 
-		if (size > 0x10000)
-			return std::make_pair(image_error::INVALIDLENGTH, "Unsupported cartridge size (must be no larger than 64K)");
+		if (size > VB_FLASH_SIZE)
+			return std::make_pair(image_error::INVALIDLENGTH, "Unsupported cartridge size (must be no larger than 64K, or 256K for Vectorblade-style flash carts)");
 
-		m_cart->rom_alloc((size < 0x1000) ? 0x1000 : size);
+		bool const vb = is_vb_size(size);
+		uint32_t const alloc = vb ? VB_FLASH_SIZE : (size < 0x1000) ? 0x1000 : size;
+		m_cart->rom_alloc(alloc);
 		uint8_t *const ROM = m_cart->get_rom_base();
+		if (vb)
+		{
+			// the flash cart needs the whole 256KiB array (the region is kept across image swaps)
+			if (m_cart->get_rom_size() != alloc)
+				return std::make_pair(image_error::INVALIDIMAGE, "Cartridge type does not match the image size");
+			std::fill_n(ROM, alloc, 0xff); // erased flash beyond a short image
+		}
 
 		if (!loaded_through_softlist())
 			fread(ROM, size);
@@ -163,6 +191,24 @@ std::pair<std::error_condition, std::string> vectrex_cart_slot_device::call_load
 			m_type = VECTREX_SRAM;
 		if (size > 0x8000)
 			m_type = VECTREX_64K;
+		if (vb)
+			m_type = VECTREX_VB;
+
+		// restore the sectors the game has written in earlier sessions
+		if (m_type == VECTREX_VB)
+		{
+			std::vector<uint8_t> nv(VB_NV_HEADER + VB_FLASH_SIZE);
+			battery_load(nv.data(), nv.size(), 0x00);
+			uint64_t mask = 0;
+			if (!memcmp(nv.data(), VB_NV_MAGIC, sizeof(VB_NV_MAGIC)))
+			{
+				mask = get_u64le(&nv[8]);
+				for (int i = 0; i < VB_FLASH_SIZE / VB_SECTOR_SIZE; i++)
+					if (BIT(mask, i))
+						memcpy(ROM + i * VB_SECTOR_SIZE, &nv[VB_NV_HEADER + i * VB_SECTOR_SIZE], VB_SECTOR_SIZE);
+			}
+			m_cart->set_flash_written_sectors(mask);
+		}
 
 		//printf("Type: %s\n", vectrex_get_slot(m_type));
 
@@ -178,6 +224,27 @@ std::pair<std::error_condition, std::string> vectrex_cart_slot_device::call_load
 	}
 
 	return std::make_pair(std::error_condition(), std::string());
+}
+
+
+/*-------------------------------------------------
+ call unload
+ -------------------------------------------------*/
+
+void vectrex_cart_slot_device::call_unload()
+{
+	if (!m_cart || m_type != VECTREX_VB || m_cart->get_rom_size() != VB_FLASH_SIZE)
+		return;
+
+	uint64_t const mask = m_cart->flash_written_sectors();
+	if (!mask)
+		return;
+
+	std::vector<uint8_t> nv(VB_NV_HEADER + VB_FLASH_SIZE, 0);
+	memcpy(nv.data(), VB_NV_MAGIC, sizeof(VB_NV_MAGIC));
+	put_u64le(&nv[8], mask);
+	memcpy(&nv[VB_NV_HEADER], m_cart->get_rom_base(), VB_FLASH_SIZE);
+	battery_save(nv.data(), nv.size());
 }
 
 
@@ -201,6 +268,8 @@ std::string vectrex_cart_slot_device::get_default_card_software(get_default_card
 			type = VECTREX_SRAM;
 		if (size > 0x8000)
 			type = VECTREX_64K;
+		if (is_vb_size(size))
+			type = VECTREX_VB;
 
 		char const *const slot_string = vectrex_get_slot(type);
 
@@ -242,4 +311,16 @@ void vectrex_cart_slot_device::write_bank(uint8_t data)
 {
 	if (m_cart)
 		m_cart->write_bank(data);
+}
+
+/*-------------------------------------------------
+ write_irq - the VIA /IRQ output also reaches the
+ cartridge port (Vectorblade-style carts use it as
+ a bank select line)
+ -------------------------------------------------*/
+
+void vectrex_cart_slot_device::write_irq(int state)
+{
+	if (m_cart)
+		m_cart->write_irq(state);
 }
