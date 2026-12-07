@@ -437,7 +437,7 @@ std::vector<std::reference_wrapper<const std::string>> mame_machine_manager::mis
 // release time; the procedure is release-procedure.md in the documentation repository. It is a
 // constant rather than something read back from a git tag because a source zip has no .git, and
 // bare_vcs_revision degrades to "unknown" there - the number has to survive that.
-#define VECBEAM_VERSION         "0.1.0"
+#define VECBEAM_VERSION         "0.2.0"
 
 // The accessor is what the user is shown - the version of the thing they are running. The raw
 // bare_build_version symbol stays MAME's own number, and is what the compatibility tags written

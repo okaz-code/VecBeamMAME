@@ -22,7 +22,7 @@ body:
     label: Build
     description: |
       A release tag, or the branch and commit you built. `vbmame -version` prints both: the MAME version it is based on, then the VecBeamMAME tag and commit in parentheses.
-    placeholder: "v0.1.0, or main @ 65c921b"
+    placeholder: "v0.2.0, or main @ 65c921b"
   validations:
     required: true
 
