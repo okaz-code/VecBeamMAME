@@ -51,6 +51,7 @@ public:
 
 	// Override a named uniform's value at submit time (used to feed a per-frame CPU-computed value,
 	// e.g. the accumulated monitor-glow amount, into a pass). Applied on top of the regular uniforms.
+	bool has_uniform(const std::string& name) const;
 	void set_uniform(const std::string& name, const float* vals, int count = 4);
 
 private:

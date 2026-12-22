@@ -36,6 +36,10 @@ public:
 	bool supports_vector_repeat() const;
 	void repopulate_targets();
 
+	// Tell the chain whether the wide-glow pyramid's source texture changed since the last call.
+	// While it has not, process() keeps the pyramid already in the glow_lo targets.
+	void set_wide_glow_source_changed(bool changed);
+
 	// Getters
 	const std::string &name() const { return m_name; }
 	std::vector<bgfx_slider*>& sliders() { return m_sliders; }
@@ -72,6 +76,9 @@ private:
 	bool                                m_has_converter;
 	bool                                m_has_adjuster;
 	bool                                m_vector_engine = false;
+	bool                                m_wide_glow_valid = false;      // glow_lo0 holds the current source's pyramid
+	bool                                m_wide_glow_reusable = false;   // the caller vouches for the source
+	std::vector<float>                  m_wide_glow_sliders;            // slider values it was built with
 
 	bool vector_repeat_entry(const bgfx_chain_entry& entry) const;
 };

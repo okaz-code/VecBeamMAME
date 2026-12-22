@@ -92,15 +92,18 @@ float phos_two(float age, float tauN, float p, float totN, float accel, float no
 // excitation it is floored to), never the no-persist add: that buffer carries no age, is already a
 // drawn-this-present route, and boosting it would count the same light twice.
 //
-// Beam-window only - the renderer injects 0 for .z otherwise. Without the window every present
-// re-deposits the whole pass, so every pixel sits at age 0 and the "flash" degenerates into a flat
-// gain on everything. Age advances one present at a time, so a flash_ms below the present interval
-// means exactly "the slice deposited this present"; that is the intended reading of small values,
-// not a rounding failure. Larger values reach back over earlier presents, linearly.
+// The renderer derives .w from the light the flash should add (strike_flash_gain in drawbgfx.cpp,
+// which mirrors this weight and phos_S - change them together).
+// .z > 0, beam time window active: a ramp falling to nothing at .z. Age advances one chain update at
+// a time, so a .z below that step means exactly "the slice deposited this present".
+// .z < 0, no window: every pixel was struck by the same present, so the gain is flat out to -.z and
+// gone by 1.5x that. A ramp here makes a pass shown twice dimmer than one shown once, and the beat
+// between pass and display rate then flickers the whole picture (a 50 Hz Vectrex on 60 Hz: 10 Hz).
 float phos_flash(float age)
 {
-	if (u_phos2.z <= 0.0) return 1.0;
-	return 1.0 + max(0.0, u_phos2.w - 1.0) * clamp(1.0 - age / u_phos2.z, 0.0, 1.0);
+	if (u_phos2.z == 0.0) return 1.0;
+	float w = (u_phos2.z > 0.0) ? (1.0 - age / u_phos2.z) : (3.0 + 2.0 * age / u_phos2.z);
+	return 1.0 + max(0.0, u_phos2.w - 1.0) * clamp(w, 0.0, 1.0);
 }
 
 void main()

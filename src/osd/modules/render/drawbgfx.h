@@ -355,6 +355,7 @@ public:
 		float deflection_dynamics = 0.0f;
 		float deflection_settle = 5.0f;
 		float dot_no_persist_dwell = 0.0f;
+		float joint_no_persist_dwell = 0.0f;
 		float edge_defocus = 0.0f;
 		float edge_defocus_curve = 2.0f;
 		float energy_curve = 1.0f;
@@ -385,6 +386,8 @@ public:
 		float dwell_energy_norm = 0.95f;   // reference sweep speed, screen widths per ms
 		float dwell_energy_curve = 0.0f;
 		float dwell_energy_max = 8.0f;     // cap on the slow-beam multiplier
+		float point_dwell_curve = 0.0f;   // extra energy of a long-parked dot; 0 = off
+		float point_dwell_ref = 40.0f;    // us
 		float energy_stroke_agg = 1.0f;
 		float glow_narrow = 0.0f;
 		float hv_droop = 0.0f;
@@ -400,7 +403,7 @@ public:
 		// a string concat plus a linear scan of every chain slider, per name, per frame.
 		float ambient_level = 0.0f;
 		float ambient_sdr_trim = 1.0f;
-		float beam_flash_gain = 1.0f;
+		float beam_flash_light = 0.0f;
 		float beam_flash_ms = 0.0f;
 		float beam_peak_nits = 1000.0f;
 		float beam_peak_ratio = 0.0f;
@@ -623,6 +626,7 @@ private:
 	// be applied BEFORE the wide-glow pyramid's first level, which reshapes with a power curve -
 	// scaling after that is not the same thing.
 	float m_vec_aux_ramp = 1.0f;
+	bool m_vec_glow_changed = true; // glow FBO redrawn or recreated since the chain last consumed it
 	// What the phosphor still has of light one pass old, and when the previous pass started, so the
 	// aux ramp can credit the part of the tube this pass has not reached yet (see window_aux_ramp).
 	float m_vec_aux_carry = 0.0f;
@@ -643,6 +647,23 @@ private:
 	int m_glow_off_oglow = -1;   // overload-only bloom halo (overload_glow_gain)
 	static constexpr int GLOW_RAY_SEGS = 3;   // taper sub-quads per starburst ray (bright thin base -> wide faint tip)
 	bool m_caps_glow = false;    // cap_no_persist: short-dwell junction dots bypass the phosphor pool
+	// m_vec_np_fb holds this pass's short-dwell dots, whether written on this present or retained from
+	// the source frame's own one. Decides whether such a dot may be left out of the phosphor pool.
+	bool m_vec_np_live = false;
+	// Junction dots recently drawn, by screen position, so one that is standing still can be told
+	// from one that belongs to a moving object (see joint_standing). Times are emulated seconds.
+	struct joint_track
+	{
+		double first = 0.0;
+		double last = 0.0;
+		uint32_t generation = 0;
+		bool standing = false;
+	};
+	std::unordered_map<uint64_t, joint_track> m_joint_tracks;
+	uint32_t m_joint_generation = 0;
+	double m_joint_now = 0.0;
+	void joint_tracks_begin(uint32_t generation, double now);
+	bool joint_standing(render_primitive const &prim);
 	int m_glow_rays_n    = 0;    // number of rays packed per line (ray_count)
 	int m_glow_vpl = 0;          // ordinary glow components only
 	int m_optical_vpl = 0;       // halation rim/fill components only
@@ -836,6 +857,15 @@ private:
 	// list was first presented - NOT by counting presents, which would quantise the time a pass
 	// receives to the screen-update period. Deriving it from elapsed time also self-corrects when a
 	// present is dropped, and freezes on its own while the machine is paused.
+	// Strike light timing (see the u_phos2 injection): how long one phosphor-chain result stays on
+	// screen, and how long a source pass stands before the next one re-strikes it. Both smoothed,
+	// both in emulated ms, both measured rather than nominal so a display that falls short of the
+	// requested rate, or vector_phosphor_rate skipping chain updates, still adds the same light.
+	double m_vec_strike_step_ms = 0.0;
+	double m_vec_strike_pass_ms = 0.0;
+	double m_vec_strike_pass_t = -1.0;      // emulated seconds at the last source deposit
+	float m_vec_strike_logged_gain = -1.0f;
+	float strike_flash_gain(float light, float span_ms, float step_ms, bool flat) const;
 	double m_vec_window_base_time = -1.0;   // emulated seconds at this list's first present
 	// Sweep time this pass has been deposited up to, and the emulated clock at the previous present.
 	// The window marches forward from where it stopped by the time that actually elapsed, so its
@@ -900,6 +930,7 @@ private:
 	// ratio in the first place. beam_peak_ratio is the authoritative slider; a chain that still
 	// declares only beam_peak_nits is converted against the configured paper white so it behaves
 	// exactly as before. Absolute nits survive as an input format and in the log.
+	float point_dwell_gain(render_primitive const &prim) const;
 	float dwell_energy_gain(render_primitive *prim, float seg_len, bool as_point,
 			float screen_ref) const;
 	bool vec_beam_nits_model(float &beam_nits, float &ceiling_nits) const;
@@ -982,6 +1013,12 @@ private:
 	// terminus. Off, it is still a single branch.
 	struct pile_pause { float x, y, us; int32_t next; };
 	std::vector<pile_pause> m_pile_pauses;
+	// Per-primitive endpoint results, by position in the primitive list; kept only to reuse capacity.
+	struct dwell_terminus { float x, y; uint32_t at; int32_t next; bool is_end; };
+	std::vector<std::pair<float, float>> m_term_round;
+	std::vector<std::pair<float, float>> m_term_dwell;
+	std::vector<dwell_terminus> m_dwell_terms;
+	std::vector<std::pair<uint64_t, int32_t>> m_dwell_cells; // cell key -> newest terminus, -1 = empty slot
 	struct pile_cell { uint64_t key; uint32_t stamp; int32_t head; };
 	std::vector<pile_cell> m_pile_tab;
 	uint32_t m_pile_mask = 0;

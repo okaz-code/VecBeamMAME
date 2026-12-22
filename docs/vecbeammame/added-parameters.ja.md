@@ -15,6 +15,8 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
+| `macro_vividness` | [M] Vividness | 見た目の派手さをまとめて動かす。既定の 1.5 は実機に合わせた校正値(1)より少し派手め。0 が控えめ、3 が最も派手。上げるほど打撃発光・点・ハレーション・線のグローが強まり、環境光は 2 で黒になる。詳細スライダーの値に対する倍率と加算なので、手で調整した値の比率は保たれる。1 では詳細スライダーの値がそのまま使われる。 | 1.5 [0, 3] /0.05 | color/mono/vectrex | — |
+| `macro_tube_size` | [M] Tube Size (inch) | 再現する管の大きさ(インチ)。既定(Vectrex は 9、ほかは 19)が校正値。小さい管ほど打撃発光が強く、線が画面に対して太く、ハレーションがやや大きくなる。大きい管はその逆。画面の大きさは変わらない。効きの強さは推定値で、実機の測定によるものではない。 | color: 19 [5, 25] /1<br>mono: 19 [5, 25] /1<br>vectrex: 9 [5, 25] /1 | color/mono/vectrex | — |
 | `macro_exposure` | [M] Beam Brightness | ビームの明るさの総量。HDR では `beam_peak_nits`(ビーム核のピーク輝度 nits)、 SDR では `sdr_beam_level` を同じ倍率で動かすので、HDR / SDR どちらで見ていても 同じ操作で同じ方向に効く。 | 1 [0.25, 3] /0.05 | color/mono/vectrex | — |
 | `bright_threshold` | Brightness Threshold (T) | 輝度が飽和する点。ここより上のドライブは幅に回る。color の既定 0.9 は「ほとんど飽和させない」、mono/vectrex の 0.5 は「半分から幅に回す」。 | color: 0.7 [0.05, 1] /0.01<br>mono: 0.5 [0.05, 1] /0.01<br>vectrex: 0.5 [0.05, 1] /0.01 | color/mono/vectrex | — |
 | `macro_overload` | [M] Overload Amount | Z 軸を振り切った描画(爆発・弾)の「焼き付き感」の量。折れ線で 3 本を同時に動かす: `overload_threshold`(どのエネルギーから過大とみなすか。 | 1 [0, 2] /0.05 | color | — |
@@ -57,8 +59,8 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
-| `beam_width_min` | Beam Width Minimum | 暗い線と明るい線それぞれの幅(px 相当)。エネルギーがこの 2 値の間を動く。 | color: 3.7 [0.1, 24] /0.05<br>mono: 1.35 [0.1, 24] /0.05<br>vectrex: 0.15 [0.1, 24] /0.05 | color/mono/vectrex | 倍率: [M] Beam Width |
-| `beam_width_max` | Beam Width Maximum | 暗い線と明るい線それぞれの幅(px 相当)。エネルギーがこの 2 値の間を動く。 | color: 4 [0.1, 24] /0.1<br>mono: 1.5 [0.1, 24] /0.1<br>vectrex: 0.8 [0.1, 24] /0.1 | color/mono/vectrex | 倍率: [M] Beam Width |
+| `beam_width_min` | Beam Width Minimum | 暗い線と明るい線それぞれの幅(px 相当)。エネルギーがこの 2 値の間を動く。 | color: 3.7 [0.1, 24] /0.05<br>mono: 1.35 [0.1, 24] /0.05<br>vectrex: 0.15 [0.1, 24] /0.05 | color/mono/vectrex | 倍率: [M] Beam Width<br>倍率の折れ線: [M] Tube Size (inch) |
+| `beam_width_max` | Beam Width Maximum | 暗い線と明るい線それぞれの幅(px 相当)。エネルギーがこの 2 値の間を動く。 | color: 4 [0.1, 24] /0.1<br>mono: 1.5 [0.1, 24] /0.1<br>vectrex: 0.8 [0.1, 24] /0.1 | color/mono/vectrex | 倍率: [M] Beam Width<br>倍率の折れ線: [M] Tube Size (inch) |
 | `width_curve` | Width Curve | エネルギー → 幅の応答の曲げ。1 超 = 中間域が細く最大への到達が遅い、 1 未満 = 中間域が太い、1.0 = 線形。 | color: 4 [0.2, 4] /0.05<br>mono: 1 [0.2, 4] /0.05<br>vectrex: 1 [0.2, 4] /0.05 | color/mono/vectrex | — |
 | `core_flat` | Line Core Flatness | 幅とボケの結合を切る。通常 sigma = width/3.2 でボケが幅に連動するため、 幅を持ち上げられた(オーバードライブされた)ビームが1 本の広い柔らかい塊になってしまう。 | color: 0.15 [0, 0.98] /0.05<br>mono: 0.5 [0, 0.98] /0.05<br>vectrex: 0.5 [0, 0.98] /0.05 | color/mono/vectrex | — |
 | `width_knee` | Width at Threshold | しきい値 T の時点で到達している幅の割合。T までは緩く、T を超えると急に太る。 | 0.8 [0, 1] /0.01 | mono/vectrex | — |
@@ -74,12 +76,13 @@ English: [added-parameters.md](added-parameters.md)
 |---|---|---|---|---|---|
 | `line_point_threshold` | Line/Point Threshold (px) | これより短い線分を「点」として扱う境界(px)。単位はレイアウト / 向きの変換後で、 元の線分の実長を保った座標系。 | 2 [0, 8] /0.5 | color/mono/vectrex | — |
 | `point_width_scale` | Point Width Scale | 点の幅倍率。color の 1.8 は「点を線より太く見せる」較正、mono の 0.6 は逆に細く。 | color: 1.8 [0.05, 4] /0.05<br>mono: 0.6 [0.05, 4] /0.05<br>vectrex: 1.3 [0.05, 4] /0.05 | color/mono/vectrex | 倍率: [M] Point Size |
-| `point_brightness_scale` | Point Brightness Scale | 点の輝度倍率。点は面積が小さいので同じ輝度では埋もれる。それを補う。 | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | 倍率: [M] Point Brightness |
+| `point_brightness_scale` | Point Brightness Scale | 点の輝度倍率。点は面積が小さいので同じ輝度では埋もれる。それを補う。 | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | 倍率: [M] Point Brightness<br>倍率の折れ線: [M] Vividness |
 | `point_roundness` | Point Roundness | 点の丸み。0 = 線と同じ断面、1 = 完全な円。 | color: 0.25 [0, 1] /0.05<br>mono: 0.4 [0, 1] /0.05<br>vectrex: 0.4 [0, 1] /0.05 | color/mono/vectrex | — |
 | `cap_no_persist` | Short-Dwell Dots: No Persistence | 1 のとき、短滞留のジャンクションドットを残光プールに入れず、専用の no-persist FBO に描く。 | color: 0 [0, 1] /1<br>mono: 1 [0, 1] /1<br>vectrex: 1 [0, 1] /1 | color/mono/vectrex | — |
 | `dot_no_persist_dwell` | Dot No-Persist Dwell (us) | 上の判定に使う滞留時間の閾値(µs)。これ未満の滞留を「残光なし」に回す。 | color: 10 [0, 60] /1<br>mono: 20 [0, 60] /1<br>vectrex: 0 [0, 60] /1 | color/mono/vectrex | — |
+| `joint_no_persist_dwell` | Joined Dot No-Persist Dwell (us) | 同じ閾値(µs)を、点灯した線に接している点（線分の継ぎ目でビームが一瞬止まった点）だけに適用する。動く物体の継ぎ目が点列として残るのを防ぎ、独立した星や弾の残光は保つ。接した点には 2 つの閾値の大きい方が効き、滞留時間が測れない接点は常に短いものとして扱う。0.1 秒以上同じ場所に描かれ続けた接点は残光を保つので、静止した絵は明滅しない。0 で無効。 | 40 [0, 60] /1 | vectrex | — |
 | `z_rise_tau` | Z Rise Time (us) | Z 軸増幅器の立ち上がり時間。滞留が短い描画は Z が上がりきる前に終わるので暗い。 | color: 0.2 [0, 20] /0.01<br>mono: 0 [0, 20] /0.01<br>vectrex: 10 [0, 20] /0.01 | color/mono/vectrex | — |
-| `isolated_dot_min_size` | Isolated Dwell Dot Minimum (px) | 孤立した滞留ドットの最小サイズ（px）。小さすぎる点が消えるのを防ぐ。 | 3.9 [0, 16] /0.1 | vectrex | 倍率: [M] Point Size |
+| `isolated_dot_min_size` | Isolated Dwell Dot Minimum (px) | 孤立した滞留ドットの最小サイズ（px）。小さすぎる点が消えるのを防ぐ。 | 3.9 [0, 16] /0.1 | vectrex | 倍率: [M] Point Size<br>倍率の折れ線: [M] Tube Size (inch)<br>倍率の折れ線: [M] Vividness |
 
 ## Focus and defocus（フォーカス／ボケ）
 
@@ -119,10 +122,12 @@ English: [added-parameters.md](added-parameters.md)
 | `intensity_overdrive_curve` | Overdrive Curve | その上乗せの曲げ。mono/vectrex の既定 2 は「後半で急に効く」設定。 | color: 1 [0.25, 8] /0.05<br>mono: 2 [0.25, 8] /0.05<br>vectrex: 2 [0.25, 8] /0.05 | color/mono/vectrex | — |
 | `mask_overdrive_flare` | Mask Overdrive Hot Core | シャドウマスクを通した後の白熱コアの強さ。 | 1 [0, 1] /1 | color | — |
 | `overload_dot_gain` | Overdrive Dot Gain | 停留ドット優遇。止まったビーム(長さ 0 の点)はエネルギーを 1 点に集中させるので、 同じ `n` でも掃引された線やテキストのストロークよりずっと熱く見える。 | 2 [1, 8] /0.1 | color/mono/vectrex | — |
-| `overload_max` | Overdrive Max (x peak) | オーバードライブの上限(ピークの倍数)。既定 3。 | 3 [0, 8] /0.1 | color/mono/vectrex | — |
+| `point_dwell_curve` | Point Dwell Energy Curve (0 = off) | 独立した点が Point Dwell Reference より長く留まったとき、どれだけ強く光るか。Asteroids の弾は滞留時間を4コマごとに変えていて、これがきらめきになる。0 で無効。上げるときは Overdrive Max (x peak) も上げる。線・文字・継ぎ目には影響しない。 | 0.5 [0, 2] /0.05 | mono | — |
+| `point_dwell_ref` | Point Dwell Reference (us) | 補正なしになる滞留時間(µs)。これより短い点は暗くせず、そのままにする。40 は Asteroids の弾の最短値。 | 40 [1, 200] /1 | mono | — |
+| `overload_max` | Overdrive Max (x peak) | オーバードライブの上限(ピークの倍数)。既定 3(モノクロは 4)。 | color: 3 [0, 8] /0.1<br>mono: 4 [0, 8] /0.1<br>vectrex: 3 [0, 8] /0.1 | color/mono/vectrex | — |
 | `overdrive_core` | Overdrive to Core | 過大分を「フレアだけ」に出すか「核そのもの」にも出すか。0 = フレアのみ(従来挙動)。 | color: 0.5 [0, 1] /0.05<br>mono: 1 [0, 1] /0.05<br>vectrex: 0 [0, 1] /0.05 | color/mono/vectrex | — |
 | `overload_bloom` | Overload Defocus (blur) | 過大時の追加ボケ。[M] Defocus の倍率下。 | color: 0.2 [0, 4] /0.05<br>mono: 0.7 [0, 4] /0.05<br>vectrex: 0.3 [0, 4] /0.05 | color/mono/vectrex | 倍率: [M] Defocus |
-| `overload_width_add` | Overload Core Width Add (px) | オーバーロード時に芯へ足す幅（px）。 | color: 5 [0, 12] /0.1<br>vectrex: 1.7 [0, 12] /0.1 | color/vectrex | 倍率: [M] Beam Width |
+| `overload_width_add` | Overload Core Width Add (px) | オーバーロード時に芯へ足す幅（px）。 | color: 5 [0, 12] /0.1<br>vectrex: 1.7 [0, 12] /0.1 | color/vectrex | 倍率: [M] Beam Width<br>倍率の折れ線: [M] Tube Size (inch) |
 | `overload_width_steepness` | Overload Width Steepness | オーバーロード幅の立ち上がりの鋭さ。 | 6 [1, 20] /0.5 | color/vectrex | — |
 | `overload_width_center` | Overload Width Center | オーバーロード幅の立ち上がりの中心。 | color: 0.4 [0.05, 0.99] /0.01<br>vectrex: 0.65 [0.05, 0.99] /0.01 | color/vectrex | — |
 | `overload_display_compression` | Overload Display Compression | オーバーロードしたエネルギーを表示側で圧縮する量。 | 0 [0, 1] /0.05 | color | — |
@@ -136,7 +141,7 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
-| `analytic_glow` | Glow Source Strength (all vectors) | 解析線由来のグロー強度。全ベクターにかかる(過大かどうかを問わない)。このチェインで最も効く 1 本。 | color: 0.13 [0, 1] /0.005<br>mono: 0.03 [0, 1] /0.001<br>vectrex: 0.065 [0, 1] /0.005 | color/mono/vectrex | 倍率: [M] Bloom Strength |
+| `analytic_glow` | Glow Source Strength (all vectors) | 解析線由来のグロー強度。全ベクターにかかる(過大かどうかを問わない)。このチェインで最も効く 1 本。 | color: 0.13 [0, 1] /0.005<br>mono: 0.03 [0, 1] /0.001<br>vectrex: 0.065 [0, 1] /0.005 | color/mono/vectrex | 倍率: [M] Bloom Strength<br>倍率の折れ線: [M] Vividness |
 | `analytic_glow_width` | Glow Source Radius (all vectors) | その半径(px)。mono の上限が 160 と広いのは長残光管の拡散を表現するため。 | color: 26 [1, 80] /1<br>mono: 15 [1, 160] /1<br>vectrex: 8 [1, 160] /1 | color/mono/vectrex | — |
 | `glow_narrow` | Glow Narrow Strength | 狭いブルーム段の強度。既定が 0.003〜0.005 と極小なのは、 ブルームが加算で効くため少量で十分だから。 | color: 0.008 [0, 0.2] /0.001<br>mono: 0.002 [0, 0.2] /0.001<br>vectrex: 0.004 [0, 0.2] /0.001 | color/mono/vectrex | 倍率: [M] Bloom Strength |
 | `overload_core_gain` | Overload Hot Core Gain | オーバーロード時の白熱コアの強さ。直接発光として芯に足される分。 | 0.015 [0, 0.5] /0.005 | color | — |
@@ -155,18 +160,18 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
-| `halation_gain` | Halation Gain | ハレーション全体のゲイン。mono の上限が 5 なのは、[M] Halation Amount の上限を 3 → 5 に上げたときこちらが真の天井だったため合わせて上げた。 | mono: 0.05 [0, 5] /0.001<br>vectrex: 0.66 [0, 2] /0.001 | mono/vectrex | 倍率: [M] Halation Amount |
+| `halation_gain` | Halation Gain | ハレーション全体のゲイン。mono の上限が 5 なのは、[M] Halation Amount の上限を 3 → 5 に上げたときこちらが真の天井だったため合わせて上げた。 | mono: 0.05 [0, 5] /0.001<br>vectrex: 0.66 [0, 2] /0.001 | mono/vectrex | 倍率: [M] Halation Amount<br>倍率の折れ線: [M] Vividness |
 | `ring_over_gain` | Halation from Overdrive | オーバードライブ量に対するリングの反応。上限 20 と大きいのは、 爆発だけに強くリングを出したいケースがあるため。 | mono: 20 [0, 20] /0.05<br>vectrex: 1 [0, 20] /0.05 | mono/vectrex | — |
 | `ring_gain` | Halation Rim | リングの輪郭の強さ。 | mono: 0.003 [0, 0.2] /0.001<br>vectrex: 0.033 [0, 0.2] /0.001 | mono/vectrex | 倍率: [M] Halation Amount |
 | `ring_fill` | Halation Fill | リングの内側の塗りの強さ。輪郭と内側を分離してあるのは、 実機では「細い明るい輪」と「内側の淡い円盤」が別に見えるため。 | mono: 0.02 [0, 0.2] /0.001<br>vectrex: 0.077 [0, 0.2] /0.001 | mono/vectrex | 倍率: [M] Halation Amount |
-| `ring_radius` | Halation Radius (px) | リングの半径。mono 44px / vectrex 30px。ガラスの厚みに相当する。 | mono: 44 [4, 80] /1<br>vectrex: 30 [4, 80] /1 | mono/vectrex | — |
+| `ring_radius` | Halation Radius (px) | リングの半径。mono 44px / vectrex 30px。ガラスの厚みに相当する。 | mono: 44 [4, 80] /1<br>vectrex: 30 [4, 80] /1 | mono/vectrex | 倍率の折れ線: [M] Tube Size (inch) |
 | `ring_width` | Halation Width (px) | リングの太さ。 | mono: 12 [0.75, 12] /0.25<br>vectrex: 1.25 [0.75, 12] /0.25 | mono/vectrex | — |
 | `ring_min_dwell` | Halation Min Dwell (us) | リングを出すのに必要な最小滞留(µs)。既定 20µs。 | 20 [0, 200] /1 | mono/vectrex | — |
 | `ring_threshold` | Halation Threshold (bright) | 輝度側の門。既定 0(輝度では絞らない)。 | 0 [0, 2] /0.02 | mono/vectrex | — |
-| `ray_gain` | Starburst Gain | 放射状の筋のゲイン。既定 0.005 前後と極小。 | mono: 0.005 [0, 0.5] /0.0001<br>vectrex: 0.0044 [0, 0.5] /0.0001 | mono/vectrex | 倍率: [M] Halation Amount |
+| `ray_gain` | Starburst Gain | 放射状の筋のゲイン。既定 0.005 前後と極小。 | mono: 0.005 [0, 0.5] /0.0001<br>vectrex: 0.0044 [0, 0.5] /0.0001 | mono/vectrex | 倍率: [M] Halation Amount<br>倍率の折れ線: [M] Vividness |
 | `ray_var` | Starburst Uneven | 筋ごとの強度のばらつき。実機の筋は均一でない。 | 0.6 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_count` | Starburst Rays | 筋の本数。既定 6。 | 6 [2, 12] /1 | mono/vectrex | — |
-| `ray_length` | Starburst Length (px) | 筋の長さ。 | mono: 68 [8, 300] /2<br>vectrex: 50 [8, 300] /2 | mono/vectrex | — |
+| `ray_length` | Starburst Length (px) | 筋の長さ。 | mono: 68 [8, 300] /2<br>vectrex: 50 [8, 300] /2 | mono/vectrex | 倍率の折れ線: [M] Tube Size (inch) |
 | `ray_length_rand` | Starburst Length Random | 時間変動するランダム化。長さと本数がフレームごとに揺れる。静止した固定パターンに見えるのを避ける。 | 0.1 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_count_rand` | Starburst Count Random | 時間変動するランダム化。長さと本数がフレームごとに揺れる。静止した固定パターンに見えるのを避ける。 | mono: 0.4 [0, 1] /0.05<br>vectrex: 0.15 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_width` | Starburst Width (px) | 筋の太さ。 | mono: 0.8 [0.5, 6] /0.1<br>vectrex: 0.5 [0.5, 6] /0.1 | mono/vectrex | — |
@@ -202,8 +207,8 @@ English: [added-parameters.md](added-parameters.md)
 |---|---|---|---|---|---|
 | `beam_window` | Beam Time Window | 0/1。[M] Beam/Supply Sim でもゲートされる。 | 1 [0, 1] /1 | color/mono/vectrex | 0/1: [M] Beam/Supply Sim |
 | `beam_window_scale` | Beam Time Window Rate (x real time) | 窓の幅を実時間に対する倍率で指定する。大きくすると 1 窓が広くなり、掃引を 覆いきってしまうと窓が意味を失う(`inert` と報告される)。 | 1 [0.25, 4] /0.05 | color/mono/vectrex | — |
-| `beam_flash_ms` | Beam Strike Flash (ms) | 打たれた直後のピクセルを減衰カーブより明るく出す（蛍光体の初期速い成分）。`beam_flash_ms` が 0 なら完全に無処理。 | 1 [0, 40] /0.5 | color/mono/vectrex | — |
-| `beam_flash_gain` | Beam Strike Flash Gain (x) | 打たれた直後のピクセルを減衰カーブより明るく出す（蛍光体の初期速い成分）。`beam_flash_ms` が 0 なら完全に無処理。 | 1.5 [1, 8] /0.1 | color/mono/vectrex | — |
+| `beam_flash_ms` | Beam Strike Flash (ms) | ビーム時間窓が働いているとき、打たれた直後のピクセルを減衰カーブより明るく出す長さ。発光の形だけを決め、光の量は `beam_flash_light` が決める。0 なら完全に無処理。 | 1 [0, 40] /0.5 | color/mono/vectrex | — |
+| `beam_flash_light` | Beam Strike Light (beam-ms per pass) | 蛍光体の初期の速い成分が 1 パスごとに足す光の量（校正済みビームの明るさ×ms）。表示間隔から倍率を逆算するので、どのリフレッシュレートでも平均の明るさの増え方が揃う。掃引が短くビーム時間窓が働かないときは、同じ光量をパス全体に配分する。0 で無効。 | 3 [0, 20] /0.5 | color/mono/vectrex | 倍率の折れ線: [M] Tube Size (inch)<br>倍率の折れ線: [M] Vividness |
 
 ## Flicker, HV droop and beam jitter（フリッカ・HV垂下・ビームジッタ）
 
@@ -250,7 +255,10 @@ English: [added-parameters.md](added-parameters.md)
 |---|---|---|---|---|---|
 | `vector_linearity_x` | Vector Linearity X (gain) | 偏向の直線性(ゲイン)。1.0 が理想。実機は X と Y でわずかに違い、正方形が長方形に見える。 | 1 [0.8, 1.2] /0.005 | color/mono/vectrex | — |
 | `vector_linearity_y` | Vector Linearity Y (gain) | 偏向の直線性(ゲイン)。1.0 が理想。実機は X と Y でわずかに違い、正方形が長方形に見える。 | 1 [0.8, 1.2] /0.005 | color/mono/vectrex | — |
-| `vector_pincushion_x_quad` | Vector Pincushion X (Quad) | X 方向の非対称な糸巻き歪み(2 次)。0 でオフ。`tube_distortion` が管面の球面によるものなのに対し、これは偏向の非線形性。 | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_pincushion_x_quad` | Vector Pincushion X (Quad) | 上下の端に近いほど図形を横に伸縮する。負で糸巻き型(四隅が外へ伸びる)、正で樽型。0 でオフ。`tube_distortion` がガラスの形なのに対し、これと下の3つは偏向回路の癖として線とにじみを一緒に歪ませる。管面・シャドウマスク・オーバーレイは動かない。伸ばして端が欠けるときは Vector Image Scale を下げる。 | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_pincushion_y_quad` | Vector Pincushion Y (Quad) | Vector Pincushion X の縦方向版。左右の端に近いほど縦に伸縮する。負で糸巻き型、正で樽型。0 でオフ。 | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_keystone` | Vector Keystone (+ = wider top) | 台形の歪み。正で上が広く、負で下が広い。0 でオフ。 | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_tilt` | Vector Tilt (deg) | 偏向ヨークがずれたときのように、図形を管面上で回転する(度)。正で時計回り。0 でオフ。 | 0 [-3, 3] /0.02 | color/mono/vectrex | — |
 | `vector_image_scale` | Vector Image Scale | ベクター像の倍率。`tube_face_scale` とは別物。管面(ガラス)の大きさに対して ベクター像がどれだけの範囲を占めるかで、実機で「管面の縁まで描かれていない」状態を表す。 | color: 0.94 [0.75, 1.15] /0.005<br>mono: 0.95 [0.75, 1.15] /0.005<br>vectrex: 0.96 [0.75, 1.15] /0.005 | color/mono/vectrex | 折れ線: [M] Monitor/Glass Sim |
 
 ## Shadow mask（シャドウマスク）
@@ -273,7 +281,7 @@ English: [added-parameters.md](added-parameters.md)
 | `tube_vignetting` | Tube Vignetting | 周辺光量落ち。 | 0.8 [0, 2] /0.01 | color/mono/vectrex | 0/1: [M] Monitor/Glass Sim |
 | `tube_face_scale` | Tube Face Scale | 管面(ガラス面)の大きさをウィンドウに対する比で指定。`vector_image_scale` が その中でベクター像が占める範囲なので、2 つは入れ子の関係。 | color: 0.98 [0.8, 1] /0.005<br>mono: 0.99 [0.8, 1] /0.005<br>vectrex: 0.98 [0.8, 1] /0.005 | color/mono/vectrex | 折れ線: [M] Monitor/Glass Sim |
 | `ambient_color` | Ambient Color  | 励起されていない蛍光体の素の色。実機の消えている管面は真っ黒ではなく灰緑や灰青。 | color: [0.35, 0.35, 0.35] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01<br>mono: [0.35, 0.45, 0.38] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01<br>vectrex: [0.35, 0.45, 0.38] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01 | color/mono/vectrex | — |
-| `ambient_level` | Ambient Level (x0.001) | その明るさ(×0.001)。既定 1 = 0.001。 | color: 2.5 [0, 200] /0.5<br>mono: 1 [0, 200] /0.5<br>vectrex: 2 [0, 200] /0.5 | color/mono/vectrex | 0/1: [M] Monitor/Glass Sim |
+| `ambient_level` | Ambient Level (x0.001) | その明るさ(×0.001)。1 = 0.001。0 にすると管面が黒になる。管面の輪郭とベゼル反射には影響しない。 | color: 2.5 [0, 200] /0.5<br>mono: 1 [0, 200] /0.5<br>vectrex: 2 [0, 200] /0.5 | color/mono/vectrex | 0/1: [M] Monitor/Glass Sim<br>倍率の折れ線: [M] Vividness |
 | `ambient_sdr_trim` | Ambient SDR Trim | SDR でだけ効くアンビエントの減衰。SDR はビームの上に伸びしろが無いため、同じ絶対値のアンビエントが画面最大輝度に対して HDR の約 10 倍高い位置に座る。それを引き戻す。1.0 で従来どおり。HDR では効かない。 | 0.05 [0, 2] /0.05 | color/mono/vectrex | — |
 | `mglow_coefficient` | Monitor Glow Coefficient | モニタグローの強さの係数。 | 0.4 [0, 10] /0.05 | color | — |
 | `mglow_brightness` | Monitor Glow Brightness | 明るさ。同じ理由でゲート対象外。 | 0.15 [0, 2] /0.01 | color | — |
@@ -316,8 +324,8 @@ English: [added-parameters.md](added-parameters.md)
 | `hdr_glow_stability` | HDR Glow Stability | `beam_peak_nits` を上げてもグローの裾が太らないようにする補償。 | 1 [0, 1] /0.05 | color/mono/vectrex | — |
 | `hdr_rolloff_max` | HDR Highlight Max (xpeak) | ハイライトのロールオフ。ピークの倍数で指定。knee から丸め始め max で飽和。 | color: 8 [0.5, 16] /0.05<br>mono: 2.5 [0.5, 16] /0.05<br>vectrex: 2.5 [0.5, 16] /0.05 | color/mono/vectrex | — |
 | `hdr_sat_protect` | HDR Saturated Color Protect | 飽和色の保護。単純にクリップすると彩度の高い色が色相ごと崩れる。色相を保ったまま輝度だけ丸める度合い。 | color: 0 [0, 1] /0.05<br>mono: 1 [0, 1] /0.05<br>vectrex: 1 [0, 1] /0.05 | color/mono/vectrex | — |
-| `sdr_beam_level` | SDR Beam Level | SDR でのビーム露出。[M] Beam Brightness の倍率下(HDR の `beam_peak_nits` と 同じマクロで動くので、どちらで見ていても同じ操作で同じ方向に効く)。 | color: 0.9 [0.1, 1] /0.01<br>mono: 0.72 [0.1, 1] /0.01<br>vectrex: 0.9 [0.1, 1] /0.01 | color/mono/vectrex | 倍率: [M] Beam Brightness |
-| `bright_normal_cap` | SDR Normal Brightness Cap | SDR で「通常の明るさ」が到達する上限。HDR ではこの制限は無い (HDR/EDR が有効なとき 1.0 に固定)。 | color: 0.8 [0.1, 1] /0.01<br>mono: 0.6 [0.1, 1] /0.01<br>vectrex: 0.95 [0.1, 1] /0.01 | color/mono/vectrex | 折れ線: [M] Beam Brightness |
+| `sdr_beam_level` | SDR Beam Level | SDR でのビーム露出。[M] Beam Brightness の倍率下(HDR の `beam_peak_nits` と 同じマクロで動くので、どちらで見ていても同じ操作で同じ方向に効く)。 | color: 0.9 [0.1, 1] /0.01<br>mono: 0.72 [0.1, 1] /0.01<br>vectrex: 0.9 [0.1, 1] /0.01 | color/mono/vectrex | 倍率: [M] Beam Brightness<br>倍率の折れ線: [M] Vividness |
+| `bright_normal_cap` | SDR Normal Brightness Cap | SDR で「通常の明るさ」が到達する上限。HDR ではこの制限は無い (HDR/EDR が有効なとき 1.0 に固定)。 | color: 0.8 [0.1, 1] /0.01<br>mono: 0.6 [0.1, 1] /0.01<br>vectrex: 0.95 [0.1, 1] /0.01 | color/mono/vectrex | 折れ線: [M] Beam Brightness<br>倍率の折れ線: [M] Vividness |
 | `sdr_rolloff_knee` | SDR Highlight Knee (xwhite) | SDR のハイライトロールオフ。白の倍数で指定。ceiling <= knee でロールオフ無効。 | 0.75 [0.1, 4] /0.05 | color/mono/vectrex | — |
 | `sdr_rolloff_ceiling` | SDR Highlight Ceiling (xwhite) | SDR のハイライトロールオフ。白の倍数で指定。ceiling <= knee でロールオフ無効。 | 1 [0.1, 4] /0.05 | color/mono/vectrex | — |
 | `sdr_shadow_curve` | SDR Shadow Curve | SDR の暗部カーブ。1 未満で暗部を持ち上げる。既定 0.95。--- | 0.95 [0.3, 3] /0.05 | color/mono/vectrex | — |
@@ -355,7 +363,7 @@ English: [added-parameters.md](added-parameters.md)
 | `tube_gamma` | Tube Transfer Gamma (overlap) | — | 1 [0.2, 1] /0.01 | color/mono | — |
 | `vertex_dwell_drive_curve` | Vertex Dwell Drive Curve | — | color: 1 [0, 8] /0.1<br>mono: 0 [0, 8] /0.1<br>vectrex: 0 [0, 8] /0.1 | color/mono/vectrex | — |
 | `vertex_dwell_drive_onset` | Vertex Dwell Drive Onset (0 = overload) | — | 0 [0, 4] /0.05 | color/mono/vectrex | — |
-| `vertex_dwell_energy` | Vertex Dwell Energy (x) | — | color: 2 [0, 24] /0.05<br>mono: 0 [0, 24] /0.05<br>vectrex: 0 [0, 24] /0.05 | color/mono/vectrex | — |
+| `vertex_dwell_energy` | Vertex Dwell Energy (x) | — | color: 2 [0, 24] /0.05<br>mono: 0 [0, 24] /0.05<br>vectrex: 0 [0, 24] /0.05 | color/mono/vectrex | 加算の折れ線: [M] Vividness |
 | `vertex_dwell_overlap` | Vertex Dwell Overlap Weighting | — | color: 1 [0, 1] /0.05<br>mono: 0 [0, 1] /0.05<br>vectrex: 0 [0, 1] /0.05 | color/mono/vectrex | — |
 | `vertex_dwell_overlap_radius` | Vertex Dwell Overlap Radius (px) | — | color: 4.5 [0.5, 32] /0.5<br>mono: 3 [0.5, 32] /0.5<br>vectrex: 3 [0.5, 32] /0.5 | color/mono/vectrex | — |
 | `vertex_dwell_overlap_ref` | Vertex Dwell Overlap Count | — | color: 32 [2, 256] /1<br>mono: 4 [2, 32] /1<br>vectrex: 4 [2, 32] /1 | color/mono/vectrex | — |

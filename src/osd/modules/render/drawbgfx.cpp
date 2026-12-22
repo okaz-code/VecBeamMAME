@@ -2847,6 +2847,7 @@ const vec_slider_def VEC_SLIDER_DEFS[] = {
 	{ "deflection_dynamics", &renderer_bgfx::vec_slider_cache::deflection_dynamics, 0.0f },
 	{ "deflection_settle", &renderer_bgfx::vec_slider_cache::deflection_settle, 5.0f },
 	{ "dot_no_persist_dwell", &renderer_bgfx::vec_slider_cache::dot_no_persist_dwell, 0.0f },
+	{ "joint_no_persist_dwell", &renderer_bgfx::vec_slider_cache::joint_no_persist_dwell, 0.0f },
 	{ "edge_defocus", &renderer_bgfx::vec_slider_cache::edge_defocus, 0.0f },
 	{ "edge_defocus_curve", &renderer_bgfx::vec_slider_cache::edge_defocus_curve, 2.0f },
 	{ "energy_curve", &renderer_bgfx::vec_slider_cache::energy_curve, 1.0f },
@@ -2866,6 +2867,8 @@ const vec_slider_def VEC_SLIDER_DEFS[] = {
 	{ "dwell_energy_norm", &renderer_bgfx::vec_slider_cache::dwell_energy_norm, 0.95f },
 	{ "dwell_energy_curve", &renderer_bgfx::vec_slider_cache::dwell_energy_curve, 0.0f },
 	{ "dwell_energy_max", &renderer_bgfx::vec_slider_cache::dwell_energy_max, 8.0f },
+	{ "point_dwell_curve", &renderer_bgfx::vec_slider_cache::point_dwell_curve, 0.0f },
+	{ "point_dwell_ref", &renderer_bgfx::vec_slider_cache::point_dwell_ref, 40.0f },
 	{ "energy_stroke_agg", &renderer_bgfx::vec_slider_cache::energy_stroke_agg, 1.0f },
 	{ "glow_narrow", &renderer_bgfx::vec_slider_cache::glow_narrow, 0.0f },
 	{ "hv_droop", &renderer_bgfx::vec_slider_cache::hv_droop, 0.0f },
@@ -2929,7 +2932,7 @@ const vec_slider_def VEC_SLIDER_DEFS[] = {
 	{ "z_rise_tau", &renderer_bgfx::vec_slider_cache::z_rise_tau, 0.0f },
 	{ "ambient_level", &renderer_bgfx::vec_slider_cache::ambient_level, 0.0f },
 	{ "ambient_sdr_trim", &renderer_bgfx::vec_slider_cache::ambient_sdr_trim, 1.0f },
-	{ "beam_flash_gain", &renderer_bgfx::vec_slider_cache::beam_flash_gain, 1.0f },
+	{ "beam_flash_light", &renderer_bgfx::vec_slider_cache::beam_flash_light, 0.0f },
 	{ "beam_flash_ms", &renderer_bgfx::vec_slider_cache::beam_flash_ms, 0.0f },
 	{ "beam_peak_nits", &renderer_bgfx::vec_slider_cache::beam_peak_nits, 1000.0f },
 	{ "beam_peak_ratio", &renderer_bgfx::vec_slider_cache::beam_peak_ratio, 0.0f },
@@ -3189,6 +3192,82 @@ float renderer_bgfx::generic_beam_energy(render_primitive *prim, float seg_len, 
 	return float(std::clamp(double(I) * ((1.0 - infl) + infl * s * emax), 0.0, 16.0));
 }
 
+// Gain that makes a strike flash add a given amount of light to each pass. The compose shaders
+// multiply the decay curve S(age) by 1 + (gain - 1) * weight. Under the beam time window the weight is
+// 1 - age / span, and age only takes the values 0, step, 2 x step ... because it advances once per
+// chain update, so the light a unit gain adds is a sum over those samples and dividing by it is exact
+// at any presentation rate. A flat span (whole pass, no window) has weight 1 throughout and need not be
+// a multiple of the step, so it is integrated finely instead.
+// Mirrors phos_S and the hold in fs_vector_phosphor_compose; the base half-life stands in for the
+// per-channel ones, which differ by far less than the flash is long.
+float renderer_bgfx::strike_flash_gain(float light, float span_ms, float step_ms, bool flat) const
+{
+	constexpr float MAX_GAIN = 16.0f;
+	if (light <= 0.0f || span_ms <= 0.0f || step_ms <= 0.0f)
+		return 1.0f;
+	if (flat)
+		step_ms = span_ms / 64.0f;
+	const float tau = std::max(m_vs.phosphor_half_ms, 0.001f);
+	const float total = m_vs.phosphor_total_ms;
+	auto const hill = [this, tau] (float age) { return 1.0f / (1.0f + powf(age / tau, m_vs.phosphor_curve)); };
+	const float s1 = hill(total);
+	float unit = 0.0f;
+	for (int k = 0; k < 256 && (float(k) * step_ms) < (span_ms * 0.9999f); k++)
+	{
+		const float age = (float(k) + (flat ? 0.5f : 0.0f)) * step_ms;
+		const float decayed = std::max(0.0f, age - m_vs.phosphor_hold_ms);
+		const float s = (decayed >= total) ? 0.0f
+				: std::clamp((hill(decayed) - s1) / std::max(1.0e-4f, 1.0f - s1), 0.0f, 1.0f);
+		unit += s * (flat ? 1.0f : (1.0f - age / span_ms)) * step_ms;
+	}
+	return (unit > 0.0f) ? std::min(1.0f + light / unit, MAX_GAIN) : 1.0f;
+}
+
+
+// A junction dot of a moving object must not reach the phosphor pool: its peak outlasts the strokes it
+// joins and the trail turns into a row of dots. One that stands still leaves no trail, and it does need
+// the pool, because a title that spreads its picture over several lists redraws it only every few
+// passes and without persistence it blinks in between. So route by whether the position has been
+// redrawn for a while. The age is what makes it safe: requiring merely a second visit would accept
+// every step of a game that moves its objects every other pass.
+constexpr double JOINT_STAND_SECONDS = 0.1;    // drawn here for at least this long
+constexpr double JOINT_GAP_SECONDS = 0.15;     // longest pause between visits that still counts
+
+void renderer_bgfx::joint_tracks_begin(uint32_t generation, double now)
+{
+	if (now < m_joint_now)
+		m_joint_tracks.clear();    // reset or state load
+	m_joint_now = now;
+	if (generation == m_joint_generation)
+		return;
+	m_joint_generation = generation;
+	if ((generation & 15U) == 0U)
+		std::erase_if(m_joint_tracks,
+				[now] (auto const &entry) { return now - entry.second.last > JOINT_GAP_SECONDS; });
+}
+
+bool renderer_bgfx::joint_standing(render_primitive const &prim)
+{
+	// half-pixel cells: an unmoving object repeats its coordinates exactly
+	auto const cell = [] (float a, float b) { return uint32_t(int32_t(std::floor(a + b))); };
+	const uint64_t key = (uint64_t(cell(prim.full_bounds.x0, prim.full_bounds.x1)) << 32)
+			| cell(prim.full_bounds.y0, prim.full_bounds.y1);
+	auto const [it, added] = m_joint_tracks.try_emplace(key);
+	joint_track &track = it->second;
+	// Decided once per list, so every present of a pass routes the dot the same way, and a redraw of
+	// the same list is not mistaken for a new visit.
+	if (added || track.generation != m_joint_generation)
+	{
+		if (added || m_joint_now - track.last > JOINT_GAP_SECONDS)
+			track.first = m_joint_now;
+		track.last = m_joint_now;
+		track.generation = m_joint_generation;
+		track.standing = m_joint_now - track.first >= JOINT_STAND_SECONDS;
+	}
+	return track.standing;
+}
+
+
 // Dwell energy: how much longer than the reference this stroke lingers over a unit of screen.
 // The deposit is current x time, and a device-supplied beam_energy carries only the current, so
 // without this a slow sweep and a fast one at the same current deposit the same light. Returns 1.0
@@ -3208,6 +3287,20 @@ float renderer_bgfx::dwell_energy_gain(render_primitive *prim, float seg_len, bo
 	const double x = double(std::max(0.01f, m_vs.dwell_energy_norm)) / std::max(1e-6, v);
 	return powf(std::clamp(float(x), 1.0f, std::max(1.0f, m_vs.dwell_energy_max)),
 			m_vs.dwell_energy_curve);
+}
+
+// The same for a parked beam. An AVG/DVG title reports the commanded current as its beam_energy, so
+// two dots at one current deposit the same light however long the beam rests on them; Asteroids rests
+// 42, 84 or 169 us on its full-current dots. Floored at 1 like the line version, so the reference is
+// the shortest dwell that already looks right. Not for renderer-derived energy: energy_dot_* has
+// counted the dwell there.
+float renderer_bgfx::point_dwell_gain(render_primitive const &prim) const
+{
+	if (m_vs.point_dwell_curve <= 0.0f || prim.beam_energy < 0.0f
+			|| !(prim.t0 >= 0.0 && prim.t1 > prim.t0))
+		return 1.0f;
+	const float x = float((prim.t1 - prim.t0) * 1.0e6) / std::max(1.0f, m_vs.point_dwell_ref);
+	return powf(std::clamp(x, 1.0f, 16.0f), m_vs.point_dwell_curve);
 }
 
 // Port of the Vectrex driver's object_boost() (see vectrex_v.cpp): beam_energy *= 1..energy_obj_max
@@ -4354,7 +4447,9 @@ void renderer_bgfx::put_analytic_line(render_primitive *prim, AnalyticLineVertex
 		// Current x dwell drives the AMPLITUDE; n alone (current) drives the width. On starwars this
 		// is what tells the explosion centre from the crawl text: their accumulated brightness is
 		// within a factor of two of each other, but the centre's beam lingers seven times longer.
-		const float ne     = n * dwell_energy_gain(prim, seg_len, as_point, e_screen_ref);
+		// point_optics: free-standing dots only, never a pause between two strokes or a short stroke.
+		const float ne     = n * (point_optics ? point_dwell_gain(*prim)
+				: dwell_energy_gain(prim, seg_len, as_point, e_screen_ref));
 		const float ot     = (ne - ov_thresh) / ov_span * (as_point ? ov_dot : 1.0f);   // above the overload threshold
 		if (ot > 0.0f)
 		{
@@ -4717,18 +4812,31 @@ void renderer_bgfx::put_analytic_line(render_primitive *prim, AnalyticLineVertex
 		// trail (a dotted line of ghosts). Route them through the separate NO-PERSIST FBO (post-pool,
 		// like the caps): visible while drawn, no afterimage, and never fed into the glow cascade. Real
 		// object dots (bullets/stars, dwell tens of us and up) keep the normal pool path. 0 = off.
+		// Dwell alone cannot tell the two apart on every title: neonhawk draws free-standing dots in
+		// 4 us, inside the range of the BIOS junction pauses (1-9 us), and those need their afterglow,
+		// while it rests 20-50 us on some of its joints. joint_no_persist_dwell is the same limit for
+		// dots the device tagged as touching a lit neighbour stroke, so the joints can be routed out
+		// while free-standing dots stay.
 		bool dot_np = false;
-		if (np_vertex != nullptr)
+		if (m_vec_np_live)
 		{
-			const float np_us = m_vs.dot_no_persist_dwell;
-			if (np_us > 0.0f && prim->t0 >= 0.0 && prim->t1 > prim->t0
-				&& (prim->t1 - prim->t0) * 1e6 < double(np_us))
-				dot_np = true;
+			const bool joint = (prim->cap_flags & VECTOR_CAP_POINT_OPTICS_SUPPRESS) != 0
+					&& m_vs.joint_no_persist_dwell > 0.0f && !joint_standing(*prim);
+			const float np_us = joint
+					? std::max(m_vs.dot_no_persist_dwell, m_vs.joint_no_persist_dwell)
+					: m_vs.dot_no_persist_dwell;
+			if (prim->t0 >= 0.0 && prim->t1 > prim->t0)
+				dot_np = np_us > 0.0f && (prim->t1 - prim->t0) * 1e6 < double(np_us);
+			else
+				// No measurable dwell. A free-standing dot stays in the pool as before; a joint is a
+				// joint without a clock, and neonhawk emits around fifty of these a frame.
+				dot_np = joint;
 		}
 		if (dot_np)
 		{
 			// dedicated FBO: no combine-gain compensation, same z as the scaled core spot
-			set_dot(np_vertex, 0, cx, cy, sigma, rgba, point_core_over, wcore);
+			// (null on a present that retains the buffer: the dot is already in it)
+			if (np_vertex) set_dot(np_vertex, 0, cx, cy, sigma, rgba, point_core_over, wcore);
 			set_degenerate(vertex, 0);
 		}
 		else
@@ -5611,6 +5719,7 @@ int renderer_bgfx::draw(int update)
 				bgfx::destroy(m_vec_np_fb);
 			m_vec_fb_w = target_fb_w;
 			m_vec_fb_h = target_fb_h;
+			m_vec_glow_changed = true;
 			m_vec_glow_fb_w = target_glow_w;
 			m_vec_glow_fb_h = target_glow_h;
 			osd_printf_verbose("BGFX: analytic vector internal %ux%u, raster FBO %ux%u, output %ux%u\n",
@@ -6667,10 +6776,15 @@ int renderer_bgfx::draw(int update)
 			// waited relative to the stroke it just drew, which the recorded timing gives directly.
 			const float vertex_dwell_energy = m_line_analytic
 				? m_vs.vertex_dwell_energy : 0.0f;
-			std::unordered_map<const render_primitive*, std::pair<float, float>> round_terminus;
+			// Indexed by position in the primitive list, which this walk and the write loop below
+			// share. These were hash maps keyed by primitive, rebuilt on every windowed present: one
+			// heap node per stroke, and most of this block's cost on a 2500-stroke scene.
+			std::vector<std::pair<float, float>> &round_terminus = m_term_round;
+			round_terminus.clear();
 			// Blanked gap either side of each endpoint, relative to vertex_dwell_ref (or, at 0, to
 			// the stroke's own sweep time).
-			std::unordered_map<const render_primitive*, std::pair<float, float>> vtx_dwell;
+			std::vector<std::pair<float, float>> &vtx_dwell = m_term_dwell;
+			vtx_dwell.clear();
 			// Spatial coincidence weighting for that gap. What actually reads as a bright vertex is
 			// several termini landing on ONE spot - the deposits stack. The gap ratio does not see
 			// that at all, and measures the opposite of it: on starwars frame 7399 the lone termini
@@ -6679,8 +6793,8 @@ int renderer_bgfx::draw(int update)
 			// the neighbours within a radius and let the term keep only what is genuinely piled up.
 			const float dwell_overlap = m_line_analytic
 				? std::clamp(m_vs.vertex_dwell_overlap, 0.0f, 1.0f) : 0.0f;
-			struct dwell_terminus { float x, y; const render_primitive *prim; bool is_end; };
-			std::vector<dwell_terminus> dwell_terms;
+			std::vector<dwell_terminus> &dwell_terms = m_dwell_terms;
+			dwell_terms.clear();
 			// Terminus pile energy (vertex_dwell_pile). Separate from the term above on purpose: this
 			// one measures PARKED TIME rather than a dimensionless gap ratio, it counts length-0
 			// primitives (a parked beam is exactly what piles up, and those are excluded below
@@ -6701,20 +6815,20 @@ int renderer_bgfx::draw(int update)
 					m_vs.vertex_dwell_pile_falloff, vector_count);
 			if (deposit_vector_source && m_line_analytic)
 			{
-				round_terminus.reserve(size_t(vector_count) * 2);
-				if (vertex_dwell_energy > 0.0f)
-				{
-					vtx_dwell.reserve(size_t(vector_count) * 2);
-					if (dwell_overlap > 0.0f)
-						dwell_terms.reserve(size_t(vector_count) * 2);
-				}
 				const render_primitive *pv = nullptr;
+				size_t pv_at = 0;
 				// Own cursor, because the pile walks EVERY vector primitive: a length-0 dot is skipped
 				// below but it still holds the beam on its point, and letting the width profile's
 				// cursor skip over it would measure the next gap from the wrong stroke.
 				const render_primitive *pv_all = nullptr;
 				for (render_primitive *p = window().m_primlist->first(); p != nullptr; p = p->next())
 				{
+					// Every primitive takes a slot, including the ones skipped below: the write loop
+					// counts them all. Defaults: both ends are termini, no dwell.
+					const size_t p_at = round_terminus.size();
+					round_terminus.emplace_back(1.0f, 1.0f);
+					if (vertex_dwell_energy > 0.0f)
+						vtx_dwell.emplace_back(0.0f, 0.0f);
 					if (p->type != render_primitive::LINE || !PRIMFLAG_GET_VECTOR(p->flags))
 						continue;
 					const float ddx = p->bounds.x1 - p->bounds.x0, ddy = p->bounds.y1 - p->bounds.y0;
@@ -6747,15 +6861,10 @@ int renderer_bgfx::draw(int update)
 					}
 					if (len < 1.0f)
 						continue;  // dots have no direction; leave them transparent to the chain
-					round_terminus.emplace(p, std::make_pair(1.0f, 1.0f));  // default: both ends are termini
-					if (vertex_dwell_energy > 0.0f)
+					if (vertex_dwell_energy > 0.0f && dwell_overlap > 0.0f)
 					{
-						vtx_dwell.emplace(p, std::make_pair(0.0f, 0.0f));
-						if (dwell_overlap > 0.0f)
-						{
-							dwell_terms.push_back({ p->bounds.x0, p->bounds.y0, p, false });
-							dwell_terms.push_back({ p->bounds.x1, p->bounds.y1, p, true });
-						}
+						dwell_terms.push_back({ p->bounds.x0, p->bounds.y0, uint32_t(p_at), -1, false });
+						dwell_terms.push_back({ p->bounds.x1, p->bounds.y1, uint32_t(p_at), -1, true });
 					}
 					if (pv != nullptr)
 					{
@@ -6778,18 +6887,19 @@ int renderer_bgfx::draw(int update)
 								: (p->t1 - p->t0);
 							const float ratio = (ref > 1e-12)
 								? float(std::clamp((p->t0 - pv->t1) / ref, 0.0, 4.0)) : 0.0f;
-							vtx_dwell[pv].second = ratio;
-							vtx_dwell[p].first   = ratio;
+							vtx_dwell[pv_at].second = ratio;
+							vtx_dwell[p_at].first  = ratio;
 						}
 						const float gx = p->bounds.x0 - pv->bounds.x1;
 						const float gy = p->bounds.y0 - pv->bounds.y1;
 						if (gx * gx + gy * gy < 0.25f)  // shared vertex (within 0.5 px)
 						{
-							round_terminus[pv].second = 0.0f;
-							round_terminus[p].first = 0.0f;
+							round_terminus[pv_at].second = 0.0f;
+							round_terminus[p_at].first = 0.0f;
 						}
 					}
 					pv = p;
+					pv_at = p_at;
 				}
 
 				// Coincidence pass. One hash cell per radius, then a 3x3 neighbourhood walk with an
@@ -6806,12 +6916,28 @@ int renderer_bgfx::draw(int update)
 					auto key = [](int cx, int cy) {
 						return (uint64_t(uint32_t(cx)) << 32) | uint64_t(uint32_t(cy));
 					};
-					std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
-					cells.reserve(dwell_terms.size());
+					// Cell -> newest terminus in it, the rest chained through dwell_terminus::next. The
+					// count below does not depend on the order they are visited in.
+					// Open addressing at under half load, so a probe always ends on an empty slot. The
+					// 3x3 walk does nine lookups per terminus, which is where a node-based map hurt.
+					size_t cell_slots = 256;
+					while (cell_slots < dwell_terms.size() * 2 + 2)
+						cell_slots <<= 1;
+					std::vector<std::pair<uint64_t, int32_t>> &cells = m_dwell_cells;
+					cells.assign(cell_slots, std::make_pair(uint64_t(0), int32_t(-1)));
+					auto cell_at = [&cells, cell_slots] (uint64_t k) -> std::pair<uint64_t, int32_t> & {
+						size_t i = size_t((k * 0x9e3779b97f4a7c15ull) >> 32) & (cell_slots - 1);
+						while (cells[i].second >= 0 && cells[i].first != k)
+							i = (i + 1) & (cell_slots - 1);
+						return cells[i];
+					};
 					for (uint32_t i = 0; i < uint32_t(dwell_terms.size()); i++)
 					{
-						const dwell_terminus &t = dwell_terms[i];
-						cells[key(int(std::floor(t.x * inv_cell)), int(std::floor(t.y * inv_cell)))].push_back(i);
+						dwell_terminus &t = dwell_terms[i];
+						const uint64_t k = key(int(std::floor(t.x * inv_cell)), int(std::floor(t.y * inv_cell)));
+						std::pair<uint64_t, int32_t> &cell = cell_at(k);
+						t.next = cell.second;
+						cell = std::make_pair(k, int32_t(i));
 					}
 					for (uint32_t i = 0; i < uint32_t(dwell_terms.size()); i++)
 					{
@@ -6823,10 +6949,7 @@ int renderer_bgfx::draw(int update)
 						{
 							for (int ox = -1; ox <= 1 && count < need; ox++)
 							{
-								const auto cell = cells.find(key(cx + ox, cy + oy));
-								if (cell == cells.end())
-									continue;
-								for (const uint32_t j : cell->second)
+								for (int32_t j = cell_at(key(cx + ox, cy + oy)).second; j >= 0; j = dwell_terms[j].next)
 								{
 									const float dx2 = dwell_terms[j].x - t.x;
 									const float dy2 = dwell_terms[j].y - t.y;
@@ -6841,13 +6964,10 @@ int renderer_bgfx::draw(int update)
 						// already measured as the wrong trade.
 						const float piled = std::clamp(float(count - 1) / float(need - 1), 0.0f, 1.0f);
 						const float scale = 1.0f - dwell_overlap + dwell_overlap * piled;
-						const auto entry = vtx_dwell.find(t.prim);
-						if (entry == vtx_dwell.end())
-							continue;
 						if (t.is_end)
-							entry->second.second *= scale;
+							vtx_dwell[t.at].second *= scale;
 						else
-							entry->second.first *= scale;
+							vtx_dwell[t.at].first *= scale;
 					}
 				}
 			}
@@ -7425,6 +7545,12 @@ int renderer_bgfx::draw(int update)
 								np_alloc = (np_tvb.data != nullptr);
 							}
 						}
+						// Under the beam time window the body is deposited on every present but this buffer
+						// is only rebuilt on the source frame's own one and retained after that. Testing
+						// for the vertex pointer alone therefore put every dot whose slice fell in a later
+						// present back into the pool - the afterimage this buffer exists to prevent.
+						m_vec_np_live = np_on && (deposit_aux ? np_alloc : m_vec_np_live);
+						joint_tracks_begin(vstats.list_generation, window().machine().time().as_double());
 						// Ray buffer: sized by the aux point count (dwell dots only), not visible_count.
 						if (deposit_aux && ray_on && aux_point_count > 0)
 						{
@@ -7470,7 +7596,7 @@ int renderer_bgfx::draw(int update)
 							}
 						}
 						render_primitive *vprim = window().m_primlist->first();
-						while (vprim != nullptr)
+						for (size_t vprim_at = 0; vprim != nullptr; vprim_at++)
 						{
 							// Write only LINEs with PRIMFLAG_VECTOR. UI lines are drawn normally by
 							// buffer_primitives (to avoid phosphor ghosting). Cyclic flicker exclusion
@@ -7516,11 +7642,10 @@ int renderer_bgfx::draw(int update)
 								if (m_line_analytic)
 								{
 									float rscap = 1.0f, recap = 1.0f;
-									auto rit = round_terminus.find(vprim);
-									if (rit != round_terminus.end())
+									if (vprim_at < round_terminus.size())
 									{
-										rscap = rit->second.first;
-										recap = rit->second.second;
+										rscap = round_terminus[vprim_at].first;
+										recap = round_terminus[vprim_at].second;
 									}
 									AnalyticLineVertex *gptr = glow_alloc ? reinterpret_cast<AnalyticLineVertex*>(glow_tvb.data) + glow_verts : nullptr;
 									AnalyticLineVertex *optr = optical_alloc ? reinterpret_cast<AnalyticLineVertex*>(optical_tvb.data) + optical_verts : nullptr;
@@ -7548,14 +7673,10 @@ int renderer_bgfx::draw(int update)
 											+ (vp_aux_only ? body_scratch_at : uint32_t(vertices));
 									// Terminus dwell -> extra energy at that end (0 boost when the beam did not pause).
 									float gcap_s = 1.0f, gcap_e = 1.0f;
-									if (vertex_dwell_energy > 0.0f)
+									if (vprim_at < vtx_dwell.size())
 									{
-										auto dit = vtx_dwell.find(vprim);
-										if (dit != vtx_dwell.end())
-										{
-											gcap_s = 1.0f + vertex_dwell_energy * dit->second.first;
-											gcap_e = 1.0f + vertex_dwell_energy * dit->second.second;
-										}
+										gcap_s = 1.0f + vertex_dwell_energy * vtx_dwell[vprim_at].first;
+										gcap_e = 1.0f + vertex_dwell_energy * vtx_dwell[vprim_at].second;
 									}
 									// Parked microseconds at this stroke's hottest terminus (vertex_dwell_pile).
 									const float pile_us = !m_pile_on ? 0.0f
@@ -7835,6 +7956,7 @@ int renderer_bgfx::draw(int update)
 				s_current_view++;
 				bgfx_view_profile::name(glow_view, "vec_glow_mrt");
 				bgfx::setViewFrameBuffer(glow_view, m_vec_glow_fb);
+				m_vec_glow_changed = true;
 				// viewport = the (possibly reduced) glow FBO; the ortho below still maps SCREEN
 				// coordinates, so the geometry lands scaled onto the smaller raster automatically.
 				bgfx::setViewRect(glow_view, 0, 0, m_vec_glow_fb_w, m_vec_glow_fb_h);
@@ -8305,13 +8427,18 @@ int renderer_bgfx::draw(int update)
 				const float ambient_scale_vals[4] = { ambient_scale, 0.0f, 0.0f, 0.0f };
 				inject_primary_basis();
 				// The aux buffers now hold a whole pass at full strength (deposit_aux), so the
-				// window's ramp is applied where they are sampled. Only the first pyramid level is
-				// listed: wide_glow_ds1 and up read glow_lo targets that ds0 already scaled, and the
-				// per-entry default of 1 covers them. Names absent from a chain are simply not found.
+				// window's ramp is applied where they are sampled. Names absent from a chain are simply
+				// not found.
 				const float aux_ramp_vals[4] = { m_vec_aux_ramp, 0.0f, 0.0f, 0.0f };
-				for (const char *const entry : { "Glow Accum Narrow", "wide_glow_ds0", "add_mglow",
+				for (const char *const entry : { "Glow Accum Narrow", "add_mglow",
 						"Glow Combine", "Phosphor Apply" })
 					m_chains->inject_entry_uniform(0, entry, "u_aux_ramp", aux_ramp_vals, 4);
+				// The wide pyramid is the exception: its first level is a power curve and every level
+				// after it is linear, so scaling the source by r scales the result by r^curve. That is
+				// applied where the finished pyramid is added, which leaves the pyramid itself the same
+				// for every present of a pass, and it is built once instead of once per present.
+				m_chains->inject_wide_glow_ramp(0, m_vec_aux_ramp, m_vec_glow_changed);
+				m_vec_glow_changed = false;
 				m_chains->inject_entry_uniform(0, "add_mglow",   "u_ambient_output_scale", ambient_scale_vals, 4);
 				m_chains->inject_entry_uniform(0, "Glow Combine", "u_ambient_output_scale", ambient_scale_vals, 4);
 
@@ -8397,24 +8524,64 @@ int renderer_bgfx::draw(int update)
 				// in the afterimage. Modelled by shrinking the effective half-life / total by
 				// (1 + k * stored-peak) per pixel (k = phosphor_energy_decay). k = 0 = off (uniform
 				// decay, unchanged). Shared by both phosphor passes so re-excite and display agree.
-				// .zw = strike flash (see phos_flash in the compose shaders): for beam_flash_ms after a
-				// pixel is excited it emits beam_flash_gain times the decay curve - the fast initial
-				// component that keeps the spot the beam has just crossed brighter than the rest of the
-				// pass. Only under the beam time window: there one present deposits one slice of the
-				// sweep, so "age 0" names that slice. Without the window every present redeposits the
-				// whole pass, every lit pixel is age 0, and the flash would just be a flat gain - so it
-				// is forced off rather than left to look broken. The gain must NOT be applied to the
-				// deposit instead: the pool is a peak holder, so a boosted deposit burns into the
-				// afterimage and, once the pass has been walked, has boosted every segment equally.
-				const float flash_ms = m_vec_window_mode
-					? std::max(0.0f, m_vs.beam_flash_ms) : 0.0f;
+				// .zw = strike flash (see phos_flash in the compose shaders): a pixel emits above the decay
+				// curve just after it is excited - the phosphor's fast initial component. The control is
+				// the LIGHT that adds per pass (beam_flash_light, in calibrated-beam x ms), not a gain,
+				// because the eye integrates: a fixed gain held for one present adds gain x present
+				// interval, so the same setting was 1.26x average brightness at 120 Hz and 1.09x at 360.
+				// strike_flash_gain() solves for the gain that delivers the requested light.
+				// Under the beam time window one present deposits one slice, so beam_flash_ms bounds the
+				// flash and the slice stands out. Without the window (sweep shorter than a present, no
+				// timestamps, window off) the whole pass is struck at once; the same light is then spread
+				// evenly across the pass rather than put into one present, which would pulse the full
+				// picture. A negative span tells the shader to use that flat weight, with a quarter-pass
+				// margin because pass lengths vary. Residue older than that gets none, and the light is
+				// the same either way, so the window engaging or letting go does not step the brightness.
+				// The gain must NOT be applied to the deposit instead: the pool is a peak holder, so a
+				// boosted deposit burns into the afterimage.
+				if (!persist_frame_domain)
+				{
+					constexpr double STRIKE_MAX_MS = 100.0;   // longer is a pause or a halt, not a cadence
+					auto const track = [] (double &smoothed, double ms)
+					{
+						if (ms > 0.0 && ms <= STRIKE_MAX_MS)
+							smoothed = (smoothed > 0.0) ? smoothed + (ms - smoothed) * 0.05 : ms;
+					};
+					track(m_vec_strike_step_ms, persist_dt * 1000.0);
+					if (m_vec_frame_advanced)
+					{
+						if (m_vec_strike_pass_t >= 0.0)
+							track(m_vec_strike_pass_ms, (persist_now - m_vec_strike_pass_t) * 1000.0);
+						m_vec_strike_pass_t = persist_now;
+					}
+				}
+				float flash_ms = 0.0f;
+				float flash_gain = 1.0f;
+				if (m_vs.beam_flash_light > 0.0f && m_vs.beam_flash_ms > 0.0f && m_vec_strike_step_ms > 0.0)
+				{
+					flash_ms = m_vs.beam_flash_ms;
+					const bool whole_pass = !m_vec_window_mode && m_vec_strike_pass_ms > 0.0;
+					if (whole_pass)
+						flash_ms = float(m_vec_strike_pass_ms);
+					flash_gain = strike_flash_gain(m_vs.beam_flash_light, flash_ms,
+							float(m_vec_strike_step_ms), whole_pass);
+					if (whole_pass)
+						flash_ms *= -1.25f;
+				}
+				if (std::abs(flash_gain - m_vec_strike_logged_gain) > 0.1f * m_vec_strike_logged_gain)
+				{
+					m_vec_strike_logged_gain = flash_gain;
+					osd_printf_verbose("BGFX: strike light %.2f beam-ms -> gain %.2f over %.2f ms (%s, chain step %.2f ms, pass %.2f ms)\n",
+							m_vs.beam_flash_light, flash_gain, flash_ms,
+							m_vec_window_mode ? "windowed" : "whole pass", m_vec_strike_step_ms, m_vec_strike_pass_ms);
+				}
 				const float phos2_vals[4] = {
 					m_vs.phosphor_energy_decay,
 				// .y = hold_ms: the afterglow holds full brightness this long before the decay curve
 				// starts (default ~one present closes the moving-bright-line seams; 0 = old behaviour)
 				m_vs.phosphor_hold_ms,
 				flash_ms,
-				(flash_ms > 0.0f) ? m_vs.beam_flash_gain : 1.0f };
+				flash_gain };
 				m_chains->inject_entry_uniform(0, "Phosphor",       "u_phos2", phos2_vals, 4);
 				m_chains->inject_entry_uniform(0, "Phosphor Apply", "u_phos2", phos2_vals, 4);
 				// Per-channel (RGB) phosphor decay: each colour phosphor has its own half-life (blue

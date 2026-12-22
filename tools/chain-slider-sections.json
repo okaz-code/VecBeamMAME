@@ -4,6 +4,8 @@
   {
    "title": "マクロ（Advanced Off でも見える）",
    "sliders": [
+    "macro_vividness",
+    "macro_tube_size",
     "macro_exposure",
     "bright_threshold",
     "macro_overload",
@@ -72,6 +74,7 @@
     "vertex_dwell",
     "cap_no_persist",
     "dot_no_persist_dwell",
+    "joint_no_persist_dwell",
     "z_rise_tau",
     "isolated_dot_min_size"
    ],
@@ -129,6 +132,8 @@
     "intensity_overdrive_curve",
     "mask_overdrive_flare",
     "overload_dot_gain",
+    "point_dwell_curve",
+    "point_dwell_ref",
     "overload_max",
     "overdrive_core",
     "overload_bloom",
@@ -222,7 +227,7 @@
     "beam_window",
     "beam_window_scale",
     "beam_flash_ms",
-    "beam_flash_gain"
+    "beam_flash_light"
    ],
    "title_en": "Beam time window"
   },
@@ -273,6 +278,9 @@
     "vector_linearity_x",
     "vector_linearity_y",
     "vector_pincushion_x_quad",
+    "vector_pincushion_y_quad",
+    "vector_keystone",
+    "vector_tilt",
     "vector_image_scale"
    ],
    "title_en": "Vector geometry"

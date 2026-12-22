@@ -77,8 +77,16 @@ bgfx_chain::~bgfx_chain()
 	}
 }
 
+void bgfx_chain::set_wide_glow_source_changed(bool changed)
+{
+	m_wide_glow_reusable = true;
+	if (changed)
+		m_wide_glow_valid = false;
+}
+
 void bgfx_chain::repopulate_targets()
 {
+	m_wide_glow_valid = false;
 	for (size_t i = 0; i < m_target_names.size(); i++)
 	{
 		bgfx_target* target = m_targets.target(m_screen_index, m_target_names[i]);
@@ -128,9 +136,29 @@ uint32_t bgfx_chain::process(chain_manager::screen_prim &prim, int view, int scr
 		screen_offset_y = -screen_container.yoffset();
 	}
 
+	// Reuse the wide-glow pyramid when neither its source nor any slider moved. Comparing every slider
+	// is broader than needed, but it cannot miss one that a chain binds to these passes.
+	bool keep_wide_glow = false;
+	if (m_wide_glow_reusable && !vector_repeat)
+	{
+		bool same = m_wide_glow_sliders.size() == m_sliders.size();
+		m_wide_glow_sliders.resize(m_sliders.size());
+		for (size_t i = 0; i < m_sliders.size(); i++)
+		{
+			const float value = m_sliders[i]->value();
+			same = same && m_wide_glow_sliders[i] == value;
+			m_wide_glow_sliders[i] = value;
+		}
+		keep_wide_glow = m_wide_glow_valid && same;
+		m_wide_glow_valid = true;   // either kept, or rebuilt by the loop below
+	}
+	m_wide_glow_reusable = false;
+
 	int current_view = view;
 	for (size_t i = 0; i < m_entries.size(); i++)
 	{
+		if (keep_wide_glow && m_entries[i]->name().compare(0, 10, "wide_glow_") == 0)
+			continue;
 		if ((!vector_repeat || vector_repeat_entry(*m_entries[i])) && !m_entries[i]->skip())
 		{
 			// Label the view so this pass shows up by name in the per-view GPU breakdown
@@ -185,7 +213,8 @@ bool bgfx_chain::supports_vector_repeat() const
 		has_phosphor |= name == "Phosphor";
 		has_phosphor_apply |= name == "Phosphor Apply";
 		has_final |= name == "add_mglow"
-			|| name == "Final Blit (unwarped -> screen_hdr)";
+			|| name == "Final Blit (unwarped -> screen_hdr)"
+			|| (name == "Glow Combine" && entry->output() == "screen_hdr");
 	}
 
 	return has_internal_input && has_phosphor && has_phosphor_apply && has_final
@@ -222,6 +251,7 @@ uint32_t bgfx_chain::prepare_vector_repeat(int view, int screen)
 
 uint32_t bgfx_chain::clear_targets(int view)
 {
+	m_wide_glow_valid = false;
 	uint32_t used_views = 0;
 	for (bgfx_target *target : m_target_list)
 	{

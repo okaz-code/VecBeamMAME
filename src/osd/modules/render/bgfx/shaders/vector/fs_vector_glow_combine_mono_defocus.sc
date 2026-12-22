@@ -3,7 +3,7 @@ $input v_color0, v_texcoord0
 // license:BSD-3-Clause
 // copyright-holders:okaz-code
 // Monochrome/vector composite. Legacy CRT lens geometry affects ambient and bezel reflection only;
-// vector emission and ordinary glow remain geometrically straight.
+// vector emission and its glow follow only the deflection geometry (vector_geometry_uv), off by default.
 
 #include "common.sh"
 SAMPLER2D(s_base, 0);
@@ -38,6 +38,9 @@ uniform vec4 u_aux_ramp;
 #define BEZEL_TEX2D(_sampler, _uv) texture2D(_sampler, _uv)
 uniform vec4 u_defocus;
 uniform vec4 u_vec_pincushion_x_quad;
+uniform vec4 u_vec_pincushion_y_quad;
+uniform vec4 u_vec_keystone;
+uniform vec4 u_vec_tilt;                 // degrees, clockwise on screen
 // Direct-emission ceiling, the monochrome counterpart of the colour chain's
 // masked_core_peak_emit. The pool holds the beam PEAK, so a terminus the beam dwelled on can
 // sit several calibrated beams above a plain stroke; this decides how much of that survives to
@@ -77,10 +80,13 @@ uniform vec4 u_glow_black_toe;
 #define PINCUSHION_GAIN (5.0 / 30.0)
 #define GLOW_BRIGHTNESS_GAIN 2.67
 
+// The tube is there whenever it has a shape. It used to also need some light on it (Ambient Level, and
+// in the colour chain the mask or the monitor glow), so a black tube face lost its outline and, with
+// the outline, the bezel reflection - which is lit by the beam and owes nothing to the room.
 float tube_active_amount()
 {
 	float geometry=abs(u_tube_distortion.x)+u_tube_round_corner.x;
-	return step(0.0001,u_ambient_level.x)*step(0.0001,geometry+abs(1.0-u_tube_face_scale.x));
+	return step(0.0001,geometry+abs(1.0-u_tube_face_scale.x));
 }
 // Vector Image Scale is applied to beam coordinates before rasterisation, preserving overscan and spot width.
 vec2 emission_uv(vec2 uv){return uv;}
@@ -100,6 +106,37 @@ vec2 distort_centered(vec2 p,float amount)
 vec2 tube_quad_coord(vec2 uv,float active)
 {
 	return distort_centered(tube_face_coord(uv,active),u_tube_distortion.x*active);
+}
+// Deflection geometry: how the yoke and its amplifiers bend the picture, independent of the glass.
+// Maps a screen position to where the undistorted emission is stored. Every layer the beam lights goes
+// through it - body, flare, glow, halation, bezel source - so the light stays on its line; the tube
+// face, the shadow mask and the ambient light do not. Relative to the picture, not the target, which
+// may be wider. All zero is the identity.
+vec2 vector_geometry_uv(vec2 uv)
+{
+	float pin_x = u_vec_pincushion_x_quad.x;
+	float pin_y = u_vec_pincushion_y_quad.x;
+	float keystone = u_vec_keystone.x;
+	float tilt = u_vec_tilt.x;
+#if BGFX_SHADER_LANGUAGE_GLSL
+	// OpenGL render targets run bottom-up, so top/bottom and clockwise are mirrored here.
+	keystone = -keystone;
+	tilt = -tilt;
+#endif
+	if (pin_x == 0.0 && pin_y == 0.0 && keystone == 0.0 && tilt == 0.0)
+		return uv;
+	vec2 scale = tube_view_scale();
+	vec2 p = (uv - vec2_splat(0.5)) * scale * 2.0;
+	if (tilt != 0.0)
+	{
+		vec2 aspect = tube_aspect();
+		float c = cos(tilt * 0.01745329);
+		float s = sin(tilt * 0.01745329);
+		p *= aspect;
+		p = vec2(c * p.x + s * p.y, c * p.y - s * p.x) / aspect;
+	}
+	p *= vec2_splat(1.0) + PINCUSHION_GAIN * vec2((pin_x * p.y + keystone) * p.y, pin_y * p.x * p.x);
+	return p * 0.5 / scale + vec2_splat(0.5);
 }
 float round_box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return min(max(q.x,q.y),0.0)+length(max(q,vec2_splat(0.0)))-r;}
 // These take the distorted tube coordinate and the aspect rather than deriving them, because
@@ -130,7 +167,7 @@ float bezel_glow_width_px(){return max(u_bezel_glow_width.x,1.0)*clamp(u_vector_
 // twice. It takes that distance now.
 float bezel_band_at(float sd,float active)
 {
-	if(active<0.5||u_ambient_level.x<=0.0||u_bezel_glow_strength.x<=0.0)return 0.0;
+	if(active<0.5||u_bezel_glow_strength.x<=0.0)return 0.0;
 	vec2 dims=tube_quad_dims();float signed_px=sd*min(dims.x,dims.y);
 	float width_px=bezel_glow_width_px(),curve=max(u_bezel_glow_curve.x,0.25);
 	// The exp is exactly 1.0 at and inside the face boundary, so the band's inner edge was entirely
@@ -206,7 +243,7 @@ vec3 bezel_optical_source(vec2 edge_uv,vec2 reach_uv)
 }
 vec3 bezel_axis_light(vec2 source_uv,vec2 axis)
 {
-	vec2 edge_uv=bezel_source_edge(source_uv,axis),reach_uv=bezel_source_step(axis);
+	vec2 edge_uv=vector_geometry_uv(bezel_source_edge(source_uv,axis)),reach_uv=bezel_source_step(axis);
 	vec3 edge_glow=u_glow_enable.x>0.0?shape_glow(bezel_bloom_source(edge_uv,reach_uv)):vec3_splat(0.0);
 	return edge_glow+bezel_optical_source(edge_uv,reach_uv);
 }
@@ -229,13 +266,6 @@ vec3 bezel_corner_light(vec2 source_uv)
 	vec3 horizontal_light=bezel_axis_light(source_uv,horizontal_axis);
 	return mix(vertical_light,horizontal_light,smoothstep(-corner_blend,corner_blend,distance_delta));
 }
-vec2 vector_pincushion_uv(vec2 texcoord)
-{
-	// Zero is the identity and the transform costs a few multiplies per pixel, so skip it.
-	if (u_vec_pincushion_x_quad.x == 0.0) return texcoord;
-	vec2 uv=texcoord*2.0-1.0;float x=uv.x,y=uv.y,y2=y*y;
-	x*=1.0+u_vec_pincushion_x_quad.x*PINCUSHION_GAIN*y2;return (vec2(x,y)+1.0)*0.5;
-}
 vec3 sample_defocused(vec2 uv)
 {
 	if(u_defocus.x==0.0&&u_defocus.y==0.0)return texture2D(s_base,uv).rgb;
@@ -247,8 +277,8 @@ vec3 sample_defocused(vec2 uv)
 }
 void main()
 {
-	float tube_active=tube_active_amount();vec2 emit_uv=emission_uv(v_texcoord0);vec2 base_uv=vector_pincushion_uv(emit_uv);
-	bool outside=base_uv.x<0.0||base_uv.x>1.0||base_uv.y<0.0||base_uv.y>1.0;vec3 base=outside?vec3_splat(0.0):sample_defocused(base_uv);
+	float tube_active=tube_active_amount();vec2 emit_uv=vector_geometry_uv(emission_uv(v_texcoord0));
+	bool emit_outside=emit_uv.x<0.0||emit_uv.x>1.0||emit_uv.y<0.0||emit_uv.y>1.0;vec3 base=emit_outside?vec3_splat(0.0):sample_defocused(emit_uv);
 	float core_limit=u_masked_core_peak_emit.x;float core_peak=max(base.r,max(base.g,base.b));
 	if(core_limit>0.0&&core_peak>core_limit)base*=core_limit/core_peak;
 	vec2 tube_aspect_v=tube_aspect();vec2 tube_q=tube_quad_coord(v_texcoord0,tube_active);
@@ -285,21 +315,21 @@ void main()
 		vx_shadow=mix(1.0,clamp(u_vx_shadow_ink.x,0.0,1.0),clamp(vx_cover*clamp(u_vx_shadow.x,0.0,1.0)*mix(1.0,max(u_vx_shadow_ink.y,0.0),vx_sag),0.0,1.0));
 	}
 	vec3 ambient=u_ambient_level.x*max(u_room_ambient.x,0.0)*0.001*u_ambient_color.rgb*u_ambient_output_scale.x*face*vignette*vx_shadow;
-	vec3 glow=vec3_splat(0.0),optical=vec3_splat(0.0);bool emit_outside=emit_uv.x<0.0||emit_uv.x>1.0||emit_uv.y<0.0||emit_uv.y>1.0;
+	vec3 glow=vec3_splat(0.0),optical=vec3_splat(0.0);
 	if(!emit_outside){if(u_glow_enable.x>0.0)glow=shape_glow(texture2D(s_bloom,emit_uv).rgb*GLOW_BRIGHTNESS_GAIN);optical=AUX_TEX2D(s_optical,emit_uv).rgb*GLOW_BRIGHTNESS_GAIN;}
 	// The gain is a uniform, so this branch is coherent across the whole draw. At zero - which is
 	// the Vectrex chain's default - the exp and the sqrt inside length() were pure waste.
 	float global_weight=0.0;
 	if(u_convergence_global.z>0.0)
 	{
-		vec2 global_delta=(v_texcoord0-u_convergence_global.xy)*u_target_dims.xy;
+		vec2 global_delta=(emit_uv-u_convergence_global.xy)*u_target_dims.xy;
 		float global_sigma=max(u_convergence_global.w*0.5*length(u_target_dims.xy),1.0);
 		global_weight=u_convergence_global.z*exp(-0.5*dot(global_delta,global_delta)/(global_sigma*global_sigma));
 	}
 	glow*=phosphor_tint;optical*=phosphor_tint;
 	vec3 global_out=max(u_convergence_global_color.rgb,vec3_splat(0.0))*phosphor_tint*global_weight*face;
 	vec3 bezel=vec3_splat(0.0);float band=bezel_band_at(tube_sd,tube_active);
-	if(band>0.0)bezel=bezel_corner_light(emit_uv)*phosphor_tint*(band*max(u_bezel_glow_strength.x,0.0));
+	if(band>0.0)bezel=bezel_corner_light(emission_uv(v_texcoord0))*phosphor_tint*(band*max(u_bezel_glow_strength.x,0.0));
 	// Apply after shape_glow so changing HDR Beam Peak does not reveal more of the nonlinear tail.
 	float glow_compensation=max(u_hdr_glow_compensation.x,0.0);
 	vec3 composite=(base+(glow+optical)*glow_compensation)*face+ambient+(global_out+bezel)*glow_compensation;

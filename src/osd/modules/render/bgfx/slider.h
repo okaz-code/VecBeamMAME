@@ -57,13 +57,20 @@ public:
 	//   scale : target = target's JSON default * macro value
 	//   curve : target = piecewise-linear interpolation of the declared [macro, target] points
 	//   enable: target = macro > 0.5 ? target's JSON default : 0   (group on/off)
-	enum macro_mode { MACRO_SCALE, MACRO_CURVE, MACRO_ENABLE };
+	//   factor: target = base * interpolation of the declared [macro, multiplier] points
+	//   offset: target = base + interpolation of the declared [macro, amount] points
+	// factor and offset leave a hand-tuned target alone where the curve reads 1 or 0; curve does not,
+	// it replaces the target's value at every macro position.
+	enum macro_mode { MACRO_SCALE, MACRO_CURVE, MACRO_ENABLE, MACRO_FACTOR, MACRO_OFFSET };
 	struct macro_target
 	{
 		std::string name;              // slider name including the component suffix, or the bare name
 		bool        all_components = false;   // true = apply to name0 and any name1 / name2 as well
 		macro_mode  mode = MACRO_SCALE;
-		std::vector<float> xs, ys;     // MACRO_CURVE only, ascending in xs
+		std::vector<float> xs, ys;     // MACRO_CURVE / FACTOR / OFFSET only, ascending in xs
+
+		// piecewise linear, clamped at both ends
+		float interpolate(float value) const;
 	};
 
 	int32_t update(std::string *str, int32_t newval);

@@ -207,6 +207,11 @@ void bgfx_chain_entry::setup_screenscale_uniforms(float screen_scale_x, float sc
 	}
 }
 
+bool bgfx_chain_entry::has_uniform(const std::string& uname) const
+{
+	return m_effect->uniform(uname) != nullptr;
+}
+
 void bgfx_chain_entry::set_uniform(const std::string& uname, const float* vals, int count)
 {
 	auto& arr = m_uniform_overrides[uname];

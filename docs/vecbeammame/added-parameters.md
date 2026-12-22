@@ -15,6 +15,8 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
+| `macro_vividness` | [M] Vividness | One control for how showy the picture is. The default 1.5 is a little showier than the settings matched to real hardware, which are 1; 0 is subdued, 3 is the most vivid. Raising it gives more strike light, larger dot and halation light, more per-line glow, and an ambient level that reaches black at 2. It multiplies or adds to the detail sliders, so hand-tuned values keep their proportions; at 1 they apply exactly as set. | 1.5 [0, 3] /0.05 | color/mono/vectrex | — |
+| `macro_tube_size` | [M] Tube Size (inch) | The size of the tube being imitated, in inches. The default (9 for the Vectrex, 19 for the others) is the calibrated look. A smaller tube gets a stronger strike light, lines that are thicker relative to the picture, and a slightly larger halation; a larger one the opposite. The picture is not resized. The amounts are estimates, not measured from real tubes. | color: 19 [5, 25] /1<br>mono: 19 [5, 25] /1<br>vectrex: 9 [5, 25] /1 | color/mono/vectrex | — |
 | `macro_exposure` | [M] Beam Brightness | The overall brightness of the beam. It scales beam_peak_nits under HDR and sdr_beam_level under SDR, so the same move works the same way in either. | 1 [0.25, 3] /0.05 | color/mono/vectrex | — |
 | `bright_threshold` | Brightness Threshold (T) | The drive at which brightness saturates; energy above it goes into width instead. Colour's 0.9 barely saturates, monochrome and Vectrex at 0.5 send half of it to width. | color: 0.7 [0.05, 1] /0.01<br>mono: 0.5 [0.05, 1] /0.01<br>vectrex: 0.5 [0.05, 1] /0.01 | color/mono/vectrex | — |
 | `macro_overload` | [M] Overload Amount | How burnt-in a draw that pins the Z axis (an explosion, a bullet) looks. Moves three sliders together along a curve, starting with overload_threshold, the energy above which something counts as overloaded. | 1 [0, 2] /0.05 | color | — |
@@ -57,8 +59,8 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
-| `beam_width_min` | Beam Width Minimum | The widths, in pixels, of a dim line and a bright line. Energy moves between these two. | color: 3.7 [0.1, 24] /0.05<br>mono: 1.35 [0.1, 24] /0.05<br>vectrex: 0.15 [0.1, 24] /0.05 | color/mono/vectrex | scale: [M] Beam Width |
-| `beam_width_max` | Beam Width Maximum | The widths, in pixels, of a dim line and a bright line. Energy moves between these two. | color: 4 [0.1, 24] /0.1<br>mono: 1.5 [0.1, 24] /0.1<br>vectrex: 0.8 [0.1, 24] /0.1 | color/mono/vectrex | scale: [M] Beam Width |
+| `beam_width_min` | Beam Width Minimum | The widths, in pixels, of a dim line and a bright line. Energy moves between these two. | color: 3.7 [0.1, 24] /0.05<br>mono: 1.35 [0.1, 24] /0.05<br>vectrex: 0.15 [0.1, 24] /0.05 | color/mono/vectrex | scale: [M] Beam Width<br>factor curve: [M] Tube Size (inch) |
+| `beam_width_max` | Beam Width Maximum | The widths, in pixels, of a dim line and a bright line. Energy moves between these two. | color: 4 [0.1, 24] /0.1<br>mono: 1.5 [0.1, 24] /0.1<br>vectrex: 0.8 [0.1, 24] /0.1 | color/mono/vectrex | scale: [M] Beam Width<br>factor curve: [M] Tube Size (inch) |
 | `width_curve` | Width Curve | How the energy-to-width response bends. Above 1 the middle is thinner and reaches maximum later, below 1 the middle is thicker, 1.0 is linear. | color: 4 [0.2, 4] /0.05<br>mono: 1 [0.2, 4] /0.05<br>vectrex: 1 [0.2, 4] /0.05 | color/mono/vectrex | — |
 | `core_flat` | Line Core Flatness | Breaks the link between width and blur. Normally sigma = width/3.2, so a beam widened by overdrive becomes one broad soft mass. | color: 0.15 [0, 0.98] /0.05<br>mono: 0.5 [0, 0.98] /0.05<br>vectrex: 0.5 [0, 0.98] /0.05 | color/mono/vectrex | — |
 | `width_knee` | Width at Threshold | The fraction of the width already reached at the threshold T. Gentle up to T, then steep beyond it. | 0.8 [0, 1] /0.01 | mono/vectrex | — |
@@ -74,12 +76,13 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 |---|---|---|---|---|---|
 | `line_point_threshold` | Line/Point Threshold (px) | The boundary, in pixels, below which a segment is treated as a point. Measured after layout and orientation, in a space that preserves the segment's true length. | 2 [0, 8] /0.5 | color/mono/vectrex | — |
 | `point_width_scale` | Point Width Scale | The width multiplier for points. Colour's 1.8 makes points read thicker than lines; monochrome's 0.6 does the opposite. | color: 1.8 [0.05, 4] /0.05<br>mono: 0.6 [0.05, 4] /0.05<br>vectrex: 1.3 [0.05, 4] /0.05 | color/mono/vectrex | scale: [M] Point Size |
-| `point_brightness_scale` | Point Brightness Scale | The brightness multiplier for points. A point covers little area and is lost at the same luminance; this compensates. | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | scale: [M] Point Brightness |
+| `point_brightness_scale` | Point Brightness Scale | The brightness multiplier for points. A point covers little area and is lost at the same luminance; this compensates. | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | scale: [M] Point Brightness<br>factor curve: [M] Vividness |
 | `point_roundness` | Point Roundness | How round a point is. 0 is the same cross-section as a line, 1 a perfect circle. | color: 0.25 [0, 1] /0.05<br>mono: 0.4 [0, 1] /0.05<br>vectrex: 0.4 [0, 1] /0.05 | color/mono/vectrex | — |
 | `cap_no_persist` | Short-Dwell Dots: No Persistence | At 1, short-dwell junction dots go to a dedicated no-persist buffer instead of the phosphor pool. | color: 0 [0, 1] /1<br>mono: 1 [0, 1] /1<br>vectrex: 1 [0, 1] /1 | color/mono/vectrex | — |
 | `dot_no_persist_dwell` | Dot No-Persist Dwell (us) | The dwell threshold in microseconds used by the test above. Anything shorter is routed to the no-persistence path. | color: 10 [0, 60] /1<br>mono: 20 [0, 60] /1<br>vectrex: 0 [0, 60] /1 | color/mono/vectrex | — |
+| `joint_no_persist_dwell` | Joined Dot No-Persist Dwell (us) | The same threshold, applied only to dots that touch a lit stroke (the beam pausing between two line segments). It stops the joints of a moving object being left behind as a row of dots while free-standing stars and bullets keep their afterglow. The larger of the two thresholds applies to a joined dot, and a joined dot with no measurable dwell always counts as short. A joint that has stood in one place for 0.1 s keeps its afterglow, so a still picture does not blink. 0 disables it. | 40 [0, 60] /1 | vectrex | — |
 | `z_rise_tau` | Z Rise Time (us) | The rise time of the Z amplifier. A draw with a short dwell ends before Z has risen, so it is dim. | color: 0.2 [0, 20] /0.01<br>mono: 0 [0, 20] /0.01<br>vectrex: 10 [0, 20] /0.01 | color/mono/vectrex | — |
-| `isolated_dot_min_size` | Isolated Dwell Dot Minimum (px) | The minimum size of an isolated dwell dot, in pixels, to keep a very small dot from vanishing. | 3.9 [0, 16] /0.1 | vectrex | scale: [M] Point Size |
+| `isolated_dot_min_size` | Isolated Dwell Dot Minimum (px) | The minimum size of an isolated dwell dot, in pixels, to keep a very small dot from vanishing. | 3.9 [0, 16] /0.1 | vectrex | scale: [M] Point Size<br>factor curve: [M] Tube Size (inch)<br>factor curve: [M] Vividness |
 
 ## Focus and defocus
 
@@ -119,10 +122,12 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `intensity_overdrive_curve` | Overdrive Curve | How that addition bends. The default 2 on monochrome and Vectrex makes it come on late. | color: 1 [0.25, 8] /0.05<br>mono: 2 [0.25, 8] /0.05<br>vectrex: 2 [0.25, 8] /0.05 | color/mono/vectrex | — |
 | `mask_overdrive_flare` | Mask Overdrive Hot Core | The strength of the white-hot core after it has passed through the shadow mask. | 1 [0, 1] /1 | color | — |
 | `overload_dot_gain` | Overdrive Dot Gain | A bias toward dwell dots. A stopped beam (a zero-length point) concentrates its energy on one spot, so at the same n it looks far hotter than a swept line or a text stroke. | 2 [1, 8] /0.1 | color/mono/vectrex | — |
-| `overload_max` | Overdrive Max (x peak) | The overdrive ceiling, as a multiple of peak. Default 3. | 3 [0, 8] /0.1 | color/mono/vectrex | — |
+| `point_dwell_curve` | Point Dwell Energy Curve (0 = off) | How strongly a free-standing dot brightens when the beam rests on it longer than Point Dwell Reference. Asteroids changes the dwell of its shots every four frames, so this is what makes them glitter. 0 = off; raise Overdrive Max (x peak) with it. Lines, text and joints are not affected. | 0.5 [0, 2] /0.05 | mono | — |
+| `point_dwell_ref` | Point Dwell Reference (us) | The dwell (us) that gets no boost. Shorter dots are left alone, not dimmed. 40 is the shortest dwell of an Asteroids shot. | 40 [1, 200] /1 | mono | — |
+| `overload_max` | Overdrive Max (x peak) | The overdrive ceiling, as a multiple of peak. Default 3 (4 on the monochrome chain). | color: 3 [0, 8] /0.1<br>mono: 4 [0, 8] /0.1<br>vectrex: 3 [0, 8] /0.1 | color/mono/vectrex | — |
 | `overdrive_core` | Overdrive to Core | Whether the overload shows only as flare or in the core itself. 0 = flare only, the older behaviour. | color: 0.5 [0, 1] /0.05<br>mono: 1 [0, 1] /0.05<br>vectrex: 0 [0, 1] /0.05 | color/mono/vectrex | — |
 | `overload_bloom` | Overload Defocus (blur) | Extra blur under overload. Scaled by [M] Defocus. | color: 0.2 [0, 4] /0.05<br>mono: 0.7 [0, 4] /0.05<br>vectrex: 0.3 [0, 4] /0.05 | color/mono/vectrex | scale: [M] Defocus |
-| `overload_width_add` | Overload Core Width Add (px) | The width in pixels added to the core under overload. | color: 5 [0, 12] /0.1<br>vectrex: 1.7 [0, 12] /0.1 | color/vectrex | scale: [M] Beam Width |
+| `overload_width_add` | Overload Core Width Add (px) | The width in pixels added to the core under overload. | color: 5 [0, 12] /0.1<br>vectrex: 1.7 [0, 12] /0.1 | color/vectrex | scale: [M] Beam Width<br>factor curve: [M] Tube Size (inch) |
 | `overload_width_steepness` | Overload Width Steepness | How sharply the overload width comes on. | 6 [1, 20] /0.5 | color/vectrex | — |
 | `overload_width_center` | Overload Width Center | The centre of the overload width's onset. | color: 0.4 [0.05, 0.99] /0.01<br>vectrex: 0.65 [0.05, 0.99] /0.01 | color/vectrex | — |
 | `overload_display_compression` | Overload Display Compression | How much overloaded energy is compressed on the display side. | 0 [0, 1] /0.05 | color | — |
@@ -136,7 +141,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
-| `analytic_glow` | Glow Source Strength (all vectors) | Glow strength from the analytic line, applied to every vector whether overloaded or not. The single most effective slider in this chain. | color: 0.13 [0, 1] /0.005<br>mono: 0.03 [0, 1] /0.001<br>vectrex: 0.065 [0, 1] /0.005 | color/mono/vectrex | scale: [M] Bloom Strength |
+| `analytic_glow` | Glow Source Strength (all vectors) | Glow strength from the analytic line, applied to every vector whether overloaded or not. The single most effective slider in this chain. | color: 0.13 [0, 1] /0.005<br>mono: 0.03 [0, 1] /0.001<br>vectrex: 0.065 [0, 1] /0.005 | color/mono/vectrex | scale: [M] Bloom Strength<br>factor curve: [M] Vividness |
 | `analytic_glow_width` | Glow Source Radius (all vectors) | Its radius in pixels. The monochrome maximum of 160 is wide, to express the spread of a long-persistence tube. | color: 26 [1, 80] /1<br>mono: 15 [1, 160] /1<br>vectrex: 8 [1, 160] /1 | color/mono/vectrex | — |
 | `glow_narrow` | Glow Narrow Strength | The strength of the narrow bloom stage. The defaults of 0.003 to 0.005 are tiny because bloom adds, so a little is enough. | color: 0.008 [0, 0.2] /0.001<br>mono: 0.002 [0, 0.2] /0.001<br>vectrex: 0.004 [0, 0.2] /0.001 | color/mono/vectrex | scale: [M] Bloom Strength |
 | `overload_core_gain` | Overload Hot Core Gain | The strength of the white-hot core under overload - what is added to the core as direct emission. | 0.015 [0, 0.5] /0.005 | color | — |
@@ -155,18 +160,18 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
-| `halation_gain` | Halation Gain | The overall halation gain. The monochrome maximum is 5 because that turned out to be the real ceiling when [M] Halation Amount went from 3 to 5. | mono: 0.05 [0, 5] /0.001<br>vectrex: 0.66 [0, 2] /0.001 | mono/vectrex | scale: [M] Halation Amount |
+| `halation_gain` | Halation Gain | The overall halation gain. The monochrome maximum is 5 because that turned out to be the real ceiling when [M] Halation Amount went from 3 to 5. | mono: 0.05 [0, 5] /0.001<br>vectrex: 0.66 [0, 2] /0.001 | mono/vectrex | scale: [M] Halation Amount<br>factor curve: [M] Vividness |
 | `ring_over_gain` | Halation from Overdrive | How the ring responds to overdrive. The maximum of 20 is large because a strong ring is sometimes wanted on explosions alone. | mono: 20 [0, 20] /0.05<br>vectrex: 1 [0, 20] /0.05 | mono/vectrex | — |
 | `ring_gain` | Halation Rim | The strength of the ring's outline. | mono: 0.003 [0, 0.2] /0.001<br>vectrex: 0.033 [0, 0.2] /0.001 | mono/vectrex | scale: [M] Halation Amount |
 | `ring_fill` | Halation Fill | The strength of the fill inside the ring. Outline and fill are separate because a real tube shows a thin bright ring and a faint disc inside it as two things. | mono: 0.02 [0, 0.2] /0.001<br>vectrex: 0.077 [0, 0.2] /0.001 | mono/vectrex | scale: [M] Halation Amount |
-| `ring_radius` | Halation Radius (px) | The radius of the ring - 44 px on monochrome, 30 px on Vectrex. It corresponds to the thickness of the glass. | mono: 44 [4, 80] /1<br>vectrex: 30 [4, 80] /1 | mono/vectrex | — |
+| `ring_radius` | Halation Radius (px) | The radius of the ring - 44 px on monochrome, 30 px on Vectrex. It corresponds to the thickness of the glass. | mono: 44 [4, 80] /1<br>vectrex: 30 [4, 80] /1 | mono/vectrex | factor curve: [M] Tube Size (inch) |
 | `ring_width` | Halation Width (px) | How thick the ring is. | mono: 12 [0.75, 12] /0.25<br>vectrex: 1.25 [0.75, 12] /0.25 | mono/vectrex | — |
 | `ring_min_dwell` | Halation Min Dwell (us) | The minimum dwell needed to produce a ring, in microseconds. Default 20 us. | 20 [0, 200] /1 | mono/vectrex | — |
 | `ring_threshold` | Halation Threshold (bright) | The gate on the brightness side. Default 0, so brightness does not restrict it. | 0 [0, 2] /0.02 | mono/vectrex | — |
-| `ray_gain` | Starburst Gain | The gain of the radial rays. The default is tiny, around 0.005. | mono: 0.005 [0, 0.5] /0.0001<br>vectrex: 0.0044 [0, 0.5] /0.0001 | mono/vectrex | scale: [M] Halation Amount |
+| `ray_gain` | Starburst Gain | The gain of the radial rays. The default is tiny, around 0.005. | mono: 0.005 [0, 0.5] /0.0001<br>vectrex: 0.0044 [0, 0.5] /0.0001 | mono/vectrex | scale: [M] Halation Amount<br>factor curve: [M] Vividness |
 | `ray_var` | Starburst Uneven | How much the rays vary in strength. Real rays are not uniform. | 0.6 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_count` | Starburst Rays | The number of rays. Default 6. | 6 [2, 12] /1 | mono/vectrex | — |
-| `ray_length` | Starburst Length (px) | The length of the rays. | mono: 68 [8, 300] /2<br>vectrex: 50 [8, 300] /2 | mono/vectrex | — |
+| `ray_length` | Starburst Length (px) | The length of the rays. | mono: 68 [8, 300] /2<br>vectrex: 50 [8, 300] /2 | mono/vectrex | factor curve: [M] Tube Size (inch) |
 | `ray_length_rand` | Starburst Length Random | Randomisation over time - length and count vary frame to frame, so it does not read as a fixed static pattern. | 0.1 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_count_rand` | Starburst Count Random | Randomisation over time - length and count vary frame to frame, so it does not read as a fixed static pattern. | mono: 0.4 [0, 1] /0.05<br>vectrex: 0.15 [0, 1] /0.05 | mono/vectrex | — |
 | `ray_width` | Starburst Width (px) | How thick the rays are. | mono: 0.8 [0.5, 6] /0.1<br>vectrex: 0.5 [0.5, 6] /0.1 | mono/vectrex | — |
@@ -202,8 +207,8 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 |---|---|---|---|---|---|
 | `beam_window` | Beam Time Window | 0/1. Also gated by [M] Beam/Supply Sim. | 1 [0, 1] /1 | color/mono/vectrex | on/off: [M] Beam/Supply Sim |
 | `beam_window_scale` | Beam Time Window Rate (x real time) | The window width as a multiple of real time. Raising it widens one window, and once a window covers the whole sweep the feature is meaningless (reported as inert). | 1 [0.25, 4] /0.05 | color/mono/vectrex | — |
-| `beam_flash_ms` | Beam Strike Flash (ms) | How long a just-struck pixel emits above the decay curve (the phosphor's fast initial component). 0 disables it entirely. | 1 [0, 40] /0.5 | color/mono/vectrex | — |
-| `beam_flash_gain` | Beam Strike Flash Gain (x) | How much brighter than the decay curve a just-struck pixel emits (the phosphor's fast initial component). Nothing happens at all when beam_flash_ms is 0. | 1.5 [1, 8] /0.1 | color/mono/vectrex | — |
+| `beam_flash_ms` | Beam Strike Flash (ms) | How long a just-struck pixel emits above the decay curve while the beam time window is active; it shapes the flash, beam_flash_light sets how much light it carries. 0 disables it entirely. | 1 [0, 40] /0.5 | color/mono/vectrex | — |
+| `beam_flash_light` | Beam Strike Light (beam-ms per pass) | How much light the phosphor's fast initial component adds to each pass, in calibrated-beam brightness x ms. The renderer works out the gain from the display interval, so the same value adds the same average brightness at any refresh rate. Sweeps too short for the beam time window get the same light spread over the whole pass. 0 disables it. | 3 [0, 20] /0.5 | color/mono/vectrex | factor curve: [M] Tube Size (inch)<br>factor curve: [M] Vividness |
 
 ## Flicker, HV droop and beam jitter
 
@@ -250,7 +255,10 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 |---|---|---|---|---|---|
 | `vector_linearity_x` | Vector Linearity X (gain) | Deflection linearity (gain). 1.0 is ideal. A real machine differs slightly between X and Y, so a square reads as a rectangle. | 1 [0.8, 1.2] /0.005 | color/mono/vectrex | — |
 | `vector_linearity_y` | Vector Linearity Y (gain) | Deflection linearity (gain). 1.0 is ideal. A real machine differs slightly between X and Y, so a square reads as a rectangle. | 1 [0.8, 1.2] /0.005 | color/mono/vectrex | — |
-| `vector_pincushion_x_quad` | Vector Pincushion X (Quad) | Asymmetric pincushion in X (quadratic). 0 is off. Where tube_distortion comes from the curvature of the face, this comes from non-linearity in the deflection. | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_pincushion_x_quad` | Vector Pincushion X (Quad) | Bends the picture horizontally toward the top and bottom. Negative = pincushion (corners pulled out), positive = barrel. 0 is off. Where tube_distortion shapes the glass, this and the three below bend the lines and their glow together, as a real deflection circuit does; the tube face, shadow mask and overlay stay put. Stretching can push the picture past the edge: lower Vector Image Scale to bring it back. | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_pincushion_y_quad` | Vector Pincushion Y (Quad) | The same as Vector Pincushion X, vertically toward the left and right edges. Negative = pincushion, positive = barrel. 0 is off. | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_keystone` | Vector Keystone (+ = wider top) | Trapezoid. Positive = the top is wider than the bottom, negative = the reverse. 0 is off. | 0 [-1, 1] /0.01 | color/mono/vectrex | — |
+| `vector_tilt` | Vector Tilt (deg) | Rotates the picture on the tube, in degrees, as a yoke that has slipped does. Positive = clockwise. 0 is off. | 0 [-3, 3] /0.02 | color/mono/vectrex | — |
 | `vector_image_scale` | Vector Image Scale | The scale of the vector image, which is not the same as tube_face_scale: it is how much of the tube face the image occupies, expressing a real machine that does not draw right out to the edge of the glass. | color: 0.94 [0.75, 1.15] /0.005<br>mono: 0.95 [0.75, 1.15] /0.005<br>vectrex: 0.96 [0.75, 1.15] /0.005 | color/mono/vectrex | curve: [M] Monitor/Glass Sim |
 
 ## Shadow mask
@@ -273,7 +281,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `tube_vignetting` | Tube Vignetting | Falloff toward the edges. | 0.8 [0, 2] /0.01 | color/mono/vectrex | on/off: [M] Monitor/Glass Sim |
 | `tube_face_scale` | Tube Face Scale | The size of the tube face (the glass) as a fraction of the window. vector_image_scale is how much of that the vector image occupies, so the two nest. | color: 0.98 [0.8, 1] /0.005<br>mono: 0.99 [0.8, 1] /0.005<br>vectrex: 0.98 [0.8, 1] /0.005 | color/mono/vectrex | curve: [M] Monitor/Glass Sim |
 | `ambient_color` | Ambient Color  | The bare colour of unexcited phosphor. A real tube with nothing drawn is not black but a grey-green or grey-blue. | color: [0.35, 0.35, 0.35] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01<br>mono: [0.35, 0.45, 0.38] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01<br>vectrex: [0.35, 0.45, 0.38] [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] /0.01 | color/mono/vectrex | — |
-| `ambient_level` | Ambient Level (x0.001) | How bright that is (x0.001). The default 1 means 0.001. | color: 2.5 [0, 200] /0.5<br>mono: 1 [0, 200] /0.5<br>vectrex: 2 [0, 200] /0.5 | color/mono/vectrex | on/off: [M] Monitor/Glass Sim |
+| `ambient_level` | Ambient Level (x0.001) | How bright that is (x0.001). 1 means 0.001. 0 gives a black tube face and leaves the tube outline and the bezel reflection alone. | color: 2.5 [0, 200] /0.5<br>mono: 1 [0, 200] /0.5<br>vectrex: 2 [0, 200] /0.5 | color/mono/vectrex | on/off: [M] Monitor/Glass Sim<br>factor curve: [M] Vividness |
 | `ambient_sdr_trim` | Ambient SDR Trim | SDR-only trim on the ambient level. SDR has no room above the beam, so the same absolute ambient sits about ten times higher against the brightest thing on screen than it does in HDR; this pulls it back. 1.0 = the pre-trim behaviour. No effect in HDR. | 0.05 [0, 2] /0.05 | color/mono/vectrex | — |
 | `mglow_coefficient` | Monitor Glow Coefficient | The coefficient for monitor glow strength. | 0.4 [0, 10] /0.05 | color | — |
 | `mglow_brightness` | Monitor Glow Brightness | Brightness. Outside the gate for the same reason. | 0.15 [0, 2] /0.01 | color | — |
@@ -316,8 +324,8 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `hdr_glow_stability` | HDR Glow Stability | Compensation that keeps the glow tail from thickening as beam_peak_nits is raised. | 1 [0, 1] /0.05 | color/mono/vectrex | — |
 | `hdr_rolloff_max` | HDR Highlight Max (xpeak) | Highlight roll-off, given as a multiple of peak. Rounding starts at the knee and saturates at max. | color: 8 [0.5, 16] /0.05<br>mono: 2.5 [0.5, 16] /0.05<br>vectrex: 2.5 [0.5, 16] /0.05 | color/mono/vectrex | — |
 | `hdr_sat_protect` | HDR Saturated Color Protect | Protection for saturated colour. Clipping outright shifts the hue of a highly saturated colour; this is how much only the luminance is rounded, keeping the hue. | color: 0 [0, 1] /0.05<br>mono: 1 [0, 1] /0.05<br>vectrex: 1 [0, 1] /0.05 | color/mono/vectrex | — |
-| `sdr_beam_level` | SDR Beam Level | Beam exposure in SDR. Scaled by [M] Beam Brightness - the same macro as HDR's beam_peak_nits, so the same move works the same way in either. | color: 0.9 [0.1, 1] /0.01<br>mono: 0.72 [0.1, 1] /0.01<br>vectrex: 0.9 [0.1, 1] /0.01 | color/mono/vectrex | scale: [M] Beam Brightness |
-| `bright_normal_cap` | SDR Normal Brightness Cap | The ceiling ordinary brightness reaches in SDR. There is no such limit in HDR (fixed at 1.0 while HDR/EDR is active). | color: 0.8 [0.1, 1] /0.01<br>mono: 0.6 [0.1, 1] /0.01<br>vectrex: 0.95 [0.1, 1] /0.01 | color/mono/vectrex | curve: [M] Beam Brightness |
+| `sdr_beam_level` | SDR Beam Level | Beam exposure in SDR. Scaled by [M] Beam Brightness - the same macro as HDR's beam_peak_nits, so the same move works the same way in either. | color: 0.9 [0.1, 1] /0.01<br>mono: 0.72 [0.1, 1] /0.01<br>vectrex: 0.9 [0.1, 1] /0.01 | color/mono/vectrex | scale: [M] Beam Brightness<br>factor curve: [M] Vividness |
+| `bright_normal_cap` | SDR Normal Brightness Cap | The ceiling ordinary brightness reaches in SDR. There is no such limit in HDR (fixed at 1.0 while HDR/EDR is active). | color: 0.8 [0.1, 1] /0.01<br>mono: 0.6 [0.1, 1] /0.01<br>vectrex: 0.95 [0.1, 1] /0.01 | color/mono/vectrex | curve: [M] Beam Brightness<br>factor curve: [M] Vividness |
 | `sdr_rolloff_knee` | SDR Highlight Knee (xwhite) | SDR highlight roll-off, as a multiple of white. Roll-off is disabled when ceiling <= knee. | 0.75 [0.1, 4] /0.05 | color/mono/vectrex | — |
 | `sdr_rolloff_ceiling` | SDR Highlight Ceiling (xwhite) | SDR highlight roll-off, as a multiple of white. Roll-off is disabled when ceiling <= knee. | 1 [0.1, 4] /0.05 | color/mono/vectrex | — |
 | `sdr_shadow_curve` | SDR Shadow Curve | The SDR shadow curve. Below 1 it lifts the dark end. Default 0.95. | 0.95 [0.3, 3] /0.05 | color/mono/vectrex | — |
@@ -355,7 +363,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `tube_gamma` | Tube Transfer Gamma (overlap) | — | 1 [0.2, 1] /0.01 | color/mono | — |
 | `vertex_dwell_drive_curve` | Vertex Dwell Drive Curve | — | color: 1 [0, 8] /0.1<br>mono: 0 [0, 8] /0.1<br>vectrex: 0 [0, 8] /0.1 | color/mono/vectrex | — |
 | `vertex_dwell_drive_onset` | Vertex Dwell Drive Onset (0 = overload) | — | 0 [0, 4] /0.05 | color/mono/vectrex | — |
-| `vertex_dwell_energy` | Vertex Dwell Energy (x) | — | color: 2 [0, 24] /0.05<br>mono: 0 [0, 24] /0.05<br>vectrex: 0 [0, 24] /0.05 | color/mono/vectrex | — |
+| `vertex_dwell_energy` | Vertex Dwell Energy (x) | — | color: 2 [0, 24] /0.05<br>mono: 0 [0, 24] /0.05<br>vectrex: 0 [0, 24] /0.05 | color/mono/vectrex | offset curve: [M] Vividness |
 | `vertex_dwell_overlap` | Vertex Dwell Overlap Weighting | — | color: 1 [0, 1] /0.05<br>mono: 0 [0, 1] /0.05<br>vectrex: 0 [0, 1] /0.05 | color/mono/vectrex | — |
 | `vertex_dwell_overlap_radius` | Vertex Dwell Overlap Radius (px) | — | color: 4.5 [0.5, 32] /0.5<br>mono: 3 [0.5, 32] /0.5<br>vectrex: 3 [0.5, 32] /0.5 | color/mono/vectrex | — |
 | `vertex_dwell_overlap_ref` | Vertex Dwell Overlap Count | — | color: 32 [2, 256] /1<br>mono: 4 [2, 32] /1<br>vectrex: 4 [2, 32] /1 | color/mono/vectrex | — |

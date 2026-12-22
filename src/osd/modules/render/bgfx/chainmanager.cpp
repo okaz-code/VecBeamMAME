@@ -615,6 +615,20 @@ static bool slider_matches_imported_value(const bgfx_slider &slider, float value
 	return std::abs(slider.value() - snapped) < step * 0.25f;
 }
 
+float bgfx_slider::macro_target::interpolate(float value) const
+{
+	for (size_t i = 1; i < xs.size(); i++)
+	{
+		if (value <= xs[i] || i == xs.size() - 1)
+		{
+			const float x0 = xs[i - 1], x1 = xs[i];
+			const float t = (x1 > x0) ? std::clamp((value - x0) / (x1 - x0), 0.0f, 1.0f) : 0.0f;
+			return ys[i - 1] + (ys[i] - ys[i - 1]) * t;
+		}
+	}
+	return ys.front();
+}
+
 // Does this macro target name address this detail slider?  A bare target name drives every
 // component the slider has (vec2 / colour), so one "Defocus" macro can move defocus X and Y
 // together.
@@ -680,9 +694,11 @@ void chain_manager::apply_macros(bool force)
 					: (m_macro_base[dest->name()] = dest->value());
 
 			// SCALE and ENABLE contribute factors, CURVE contributes an absolute level; a slider on
-			// both a curve macro and a scale/enable macro ends up as curve(x) * factors.
+			// both a curve macro and a scale/enable macro ends up as curve(x) * factors.  FACTOR is a
+			// factor too; OFFSET is added to the level first, so an enable macro still switches it off.
 			float level = base;
 			float factor = 1.0f;
+			float offset = 0.0f;
 			for (bgfx_slider *macro : macros)
 			{
 				const float value = macro->value();
@@ -699,27 +715,19 @@ void chain_manager::apply_macros(bool force)
 							factor *= (value > 0.5f) ? 1.0f : 0.0f;
 							break;
 						case bgfx_slider::MACRO_CURVE:
-						{
-							// piecewise linear, clamped at both ends
-							level = target.ys.front();
-							for (size_t i = 1; i < target.xs.size(); i++)
-							{
-								if (value <= target.xs[i] || i == target.xs.size() - 1)
-								{
-									const float x0 = target.xs[i - 1], x1 = target.xs[i];
-									const float y0 = target.ys[i - 1], y1 = target.ys[i];
-									const float t = (x1 > x0) ? std::clamp((value - x0) / (x1 - x0), 0.0f, 1.0f) : 0.0f;
-									level = y0 + (y1 - y0) * t;
-									break;
-								}
-							}
+							level = target.interpolate(value);
 							break;
-						}
+						case bgfx_slider::MACRO_FACTOR:
+							factor *= target.interpolate(value);
+							break;
+						case bgfx_slider::MACRO_OFFSET:
+							offset += target.interpolate(value);
+							break;
 					}
 				}
 			}
 
-			const float derived = std::clamp(level * factor, dest->min_value(), dest->max_value());
+			const float derived = std::clamp((level + offset) * factor, dest->min_value(), dest->max_value());
 			dest->import(derived);
 			m_macro_imported[dest->name()] = dest->value();
 			// The HDR auto-config refuses to update a slider that no longer matches what IT last
@@ -1707,6 +1715,37 @@ void chain_manager::save_config(util::xml::data_node &parentnode)
 
 	if (!windownode->get_first_child())
 		windownode->delete_node();
+}
+
+void chain_manager::inject_wide_glow_ramp(uint32_t screen, float ramp, bool source_changed)
+{
+	if (screen >= m_screen_chains.size() || m_screen_chains[screen] == nullptr)
+		return;
+	bgfx_chain *const chain = m_screen_chains[screen];
+
+	bgfx_chain_entry *accum = nullptr;
+	for (bgfx_chain_entry *entry : chain->entries())
+	{
+		if (entry->name() == "Glow Accum Wide" && entry->has_uniform("u_aux_ramp"))
+			accum = entry;
+	}
+	float source_ramp = ramp;
+	if (accum != nullptr)
+	{
+		float curve = 1.0f;
+		for (bgfx_slider *slider : chain->sliders())
+		{
+			if (slider->name() == "glow_wide_curve0")
+				curve = slider->value();
+		}
+		const float vals[4] = { (curve == 1.0f) ? ramp : std::pow(std::max(ramp, 0.0f), curve), 0.0f, 0.0f, 0.0f };
+		accum->set_uniform("u_aux_ramp", vals, 4);
+		chain->set_wide_glow_source_changed(source_changed);
+		source_ramp = 1.0f;
+	}
+	// A chain whose accumulator cannot take the ramp keeps it at the pyramid's source, and rebuilds.
+	const float source_vals[4] = { source_ramp, 0.0f, 0.0f, 0.0f };
+	inject_entry_uniform(screen, "wide_glow_ds0", "u_aux_ramp", source_vals, 4);
 }
 
 bool chain_manager::inject_entry_uniform(uint32_t screen, const std::string& entry_name,

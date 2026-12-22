@@ -23,8 +23,8 @@ CHAINS = (("vector-color.json", "color"),
           ("vector-monochrome.json", "mono"),
           ("vector-vectrex.json", "vectrex"))
 
-MODE_JA = {"scale": "倍率", "curve": "折れ線", "enable": "0/1"}
-MODE_EN = {"scale": "scale", "curve": "curve", "enable": "on/off"}
+MODE_JA = {"scale": "倍率", "curve": "折れ線", "enable": "0/1", "factor": "倍率の折れ線", "offset": "加算の折れ線"}
+MODE_EN = {"scale": "scale", "curve": "curve", "enable": "on/off", "factor": "factor curve", "offset": "offset curve"}
 
 
 def read_chain(path):

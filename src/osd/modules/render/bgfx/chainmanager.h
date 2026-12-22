@@ -117,6 +117,9 @@ public:
 	float slider_value_indexed(uint32_t screen, const std::string& name, int index, float default_value);
 	// Override a named uniform on a named pass of a screen's active chain (for per-frame CPU values).
 	// Returns false when the chain or pass is absent. No-op if the pass does not use the uniform.
+	// Beam-window ramp for the wide glow: applied to the finished pyramid when the chain's "Glow Accum
+	// Wide" pass takes u_aux_ramp, so the pyramid can be reused until source_changed.
+	void inject_wide_glow_ramp(uint32_t screen, float ramp, bool source_changed);
 	bool inject_entry_uniform(uint32_t screen, const std::string& entry_name,
 		const std::string& uniform_name, const float* vals, int count);
 	std::unique_ptr<bgfx_chain> load_chain(std::string name, uint32_t screen_index);

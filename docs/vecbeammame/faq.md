@@ -122,7 +122,7 @@ it only because nobody has written that timing model yet.
 | **Energy model** (speed and dwell to brightness) | A line the beam crossed slowly, or a dot it rested on, is brighter | **Inactive.** Brightness is whatever intensity the game asked for |
 | **Z rise response** (`z_rise_tau`) | A briefly parked dot ends before Z has risen, so it is dimmer and thinner | Inactive - every dot is equally bright |
 | **Beam time window** (`beam_window`) | One present deposits part of the sweep and the rest is left to the phosphor: the flicker a real machine has | **Does not engage.** A whole frame arrives at once |
-| **Strike flash** (`beam_flash_ms`) | Only the slice just deposited is lifted | Inactive - it is gated on the window |
+| **Strike flash** (`beam_flash_light`) | The slice just deposited is lifted (the whole pass, when the sweep fits one window) | The same light is spread over the whole pass |
 | **Cyclic flicker** (`flicker_*`) | Vectors are bucketed by sweep time and a busy frame drops some | Inactive |
 | **Clip-window sample-and-hold** | Reproduces the MAJOR HAVOC / BATTLEZONE window circuit's imperfections | The hardware that has the circuit is Atari AVG only, so this always applies |
 | **MVEC recording** | Recorded with sweep timing, and replayed with the same time structure | Recorded as an event list with no timing |

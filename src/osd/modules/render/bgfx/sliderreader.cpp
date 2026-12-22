@@ -114,11 +114,12 @@ std::vector<bgfx_slider*> slider_reader::read_from_value(const Value& value, con
 				target.all_components = true;
 			}
 			const std::string mode = t.HasMember("mode") && t["mode"].IsString() ? t["mode"].GetString() : "scale";
-			if (mode == "curve")
+			if (mode == "curve" || mode == "factor" || mode == "offset")
 			{
-				target.mode = bgfx_slider::MACRO_CURVE;
+				target.mode = (mode == "curve") ? bgfx_slider::MACRO_CURVE
+						: (mode == "factor") ? bgfx_slider::MACRO_FACTOR : bgfx_slider::MACRO_OFFSET;
 				if (!READER_CHECK(t.HasMember("curve") && t["curve"].IsArray() && t["curve"].Size() >= 2,
-						"%1$sSlider '%2$s': targets[%3$u] mode 'curve' needs a 'curve' array of at least two points", prefix, name, i))
+						"%1$sSlider '%2$s': targets[%3$u] mode '%4$s' needs a 'curve' array of at least two points", prefix, name, i, mode))
 					return sliders;
 				const Value &curve = t["curve"];
 				for (uint32_t k = 0; k < curve.Size(); k++)
