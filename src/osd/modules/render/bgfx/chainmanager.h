@@ -41,6 +41,13 @@ class bgfx_slider;
 class chain_manager
 {
 public:
+	// Half-open bounds in actual glow FBO texels (not the logical sampler dimensions).
+	struct glow_bounds
+	{
+		int width = 0, height = 0;
+		int left = 0, top = 0, right = 0, bottom = 0;
+	};
+
 	class screen_prim
 	{
 	public:
@@ -54,6 +61,7 @@ public:
 		uint16_t m_quad_height = 0;
 		uint16_t m_content_width = 0;
 		uint16_t m_content_height = 0;
+		glow_bounds m_glow_bounds;
 		float m_tex_width = 0.0f;
 		float m_tex_height = 0.0f;
 		int m_rowpixels = 0;
@@ -72,7 +80,7 @@ public:
 	// Must be called before process_screen_chains() each frame.
 	// vec_fb_w/h are the supersample FBO dimensions (typically 2x window).
 	void inject_vector_screen(bgfx::TextureHandle color_tex, uint16_t width, uint16_t height,
-		uint16_t vec_fb_w, uint16_t vec_fb_h, uint16_t content_width, uint16_t content_height);
+		uint16_t vec_fb_w, uint16_t vec_fb_h, uint16_t content_width, uint16_t content_height, const glow_bounds &bounds);
 
 	// Bootstrap / keep alive the screen-0 chain slot for a vector game without injecting the
 	// vector FBO: keeps the chain-selection slider available while the active chain does not opt

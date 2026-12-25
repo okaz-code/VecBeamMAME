@@ -5720,6 +5720,7 @@ int renderer_bgfx::draw(int update)
 			m_vec_fb_w = target_fb_w;
 			m_vec_fb_h = target_fb_h;
 			m_vec_glow_changed = true;
+			m_vec_glow_bounds = {};
 			m_vec_glow_fb_w = target_glow_w;
 			m_vec_glow_fb_h = target_glow_h;
 			osd_printf_verbose("BGFX: analytic vector internal %ux%u, raster FBO %ux%u, output %ux%u\n",
@@ -7475,6 +7476,27 @@ int renderer_bgfx::draw(int update)
 			const bgfx::VertexLayout &line_decl = m_line_analytic ? AnalyticLineVertex::ms_decl : ScreenVertex::ms_decl;
 			bgfx::TransientVertexBuffer tvb = {};
 			bgfx::TransientVertexBuffer glow_tvb = {};
+			// Accumulate while the generated vertices are hot. Ignore collapsed triangles
+			// used to pad inactive slots, which would otherwise pull the box to (0,0).
+			const float glow_window_w = float(s_width[window_index]);
+			const float glow_window_h = float(s_height[window_index]);
+			float left = glow_window_w, top = glow_window_h, right = 0, bottom = 0;
+			auto include_glow = [&](const AnalyticLineVertex *v, int count)
+			{
+				for (; count >= 3; count -= 3, v += 3)
+				{
+					if (v[0].m_x == v[1].m_x && v[1].m_x == v[2].m_x &&
+						v[0].m_y == v[1].m_y && v[1].m_y == v[2].m_y)
+						continue;
+					for (int i = 0; i < 3; ++i)
+					{
+						left = std::min(left, v[i].m_x);
+						top = std::min(top, v[i].m_y);
+						right = std::max(right, v[i].m_x);
+						bottom = std::max(bottom, v[i].m_y);
+					}
+				}
+			};
 			int glow_verts = 0;
 			bool glow_alloc = false;
 			bgfx::TransientVertexBuffer optical_tvb = {};
@@ -7592,6 +7614,7 @@ int renderer_bgfx::draw(int update)
 									cvtx(0,bloom.x-pad,bloom.y-pad,-pad,-pad); cvtx(1,bloom.x+pad,bloom.y-pad,pad,-pad);
 									cvtx(2,bloom.x+pad,bloom.y+pad,pad,pad);   cvtx(3,bloom.x-pad,bloom.y-pad,-pad,-pad);
 									cvtx(4,bloom.x+pad,bloom.y+pad,pad,pad);   cvtx(5,bloom.x-pad,bloom.y+pad,-pad,pad);
+									include_glow(bv, 6);
 								}
 							}
 						}
@@ -7684,7 +7707,13 @@ int renderer_bgfx::draw(int update)
 													   pile_grid_at(vprim->bounds.x1, vprim->bounds.y1));
 									put_analytic_line(vprim, body_ptr, gptr, optr, npptr, rptr, rscap, recap, gcap_s, gcap_e, sps, dsc, pile_us, 1.0f,
 											vp_dimmed ? vp_body_rgb : nullptr);
-									if (gptr) glow_verts += m_glow_vpl;
+									if (gptr)
+									{
+										include_glow(gptr, m_glow_vpl);
+										glow_verts += m_glow_vpl;
+									}
+									if (rptr && !m_optical_separate)
+										include_glow(rptr, m_ray_vpl);
 									if (optr) optical_verts += m_optical_vpl;
 									if (npptr) np_verts += NP_VPL;
 									if (rptr) ray_verts += m_ray_vpl;
@@ -7927,6 +7956,7 @@ int renderer_bgfx::draw(int update)
 						evtx(vi + 3, sx0 + enx * epad, sy0 + eny * epad, ga0, ga0 - eseg,  epad);
 						evtx(vi + 4, sx1 - enx * epad, sy1 - eny * epad, ga1, ga1 - eseg, -epad);
 						evtx(vi + 5, sx0 - enx * epad, sy0 - eny * epad, ga0, ga0 - eseg, -epad);
+						include_glow(ev + vi, 6);
 						vi += 6;
 					}
 				}
@@ -7952,6 +7982,16 @@ int renderer_bgfx::draw(int update)
 			if ((empty_vector_source || glow_alloc || (!m_optical_separate && ray_alloc) || conv_alloc || edge_alloc)
 				&& bgfx::isValid(m_vec_glow_fb))
 			{
+				// Update only when replacing the FBO. Repeat presents retain both.
+				m_vec_glow_bounds = {};
+				if (left < right && top < bottom && glow_window_w > 0 && glow_window_h > 0)
+				{
+					const double sx = double(m_vec_glow_fb_w) / glow_window_w;
+					const double sy = double(m_vec_glow_fb_h) / glow_window_h;
+					m_vec_glow_bounds = { m_vec_glow_fb_w, m_vec_glow_fb_h,
+						int(std::floor(std::max(left, 0.0f) * sx)), int(std::floor(std::max(top, 0.0f) * sy)),
+						int(std::ceil(std::min(right, glow_window_w) * sx)), int(std::ceil(std::min(bottom, glow_window_h) * sy)) };
+				}
 				const uint16_t glow_view = uint16_t(s_current_view);
 				s_current_view++;
 				bgfx_view_profile::name(glow_view, "vec_glow_mrt");
@@ -8199,7 +8239,7 @@ int renderer_bgfx::draw(int update)
 			m_chains->inject_vector_screen(vec_color,
 				render_w, render_h,
 				m_vec_fb_w, m_vec_fb_h,
-				content_w, content_h);
+				content_w, content_h, m_vec_glow_bounds);
 
 			// One line for the glow cascade's real pixel sizes. How far the bloom reaches is set by how
 			// many of these texels its blur radius covers, so comparing two machines slider for slider
