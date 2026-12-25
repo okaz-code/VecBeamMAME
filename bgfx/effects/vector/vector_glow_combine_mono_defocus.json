@@ -109,6 +109,11 @@
       ]
     },
     {
+      "name": "u_vx_skip_off_face",
+      "type": "vec4",
+      "values": [0.0, 0.0, 0.0, 0.0]
+    },
+    {
       "name": "u_defocus",
       "type": "vec4",
       "values": [

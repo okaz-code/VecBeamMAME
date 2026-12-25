@@ -36,6 +36,7 @@ uniform vec4 u_aux_ramp;
 // classification against an unramped source would clamp the long term and report ordinary long
 // strokes as short.
 #define BEZEL_TEX2D(_sampler, _uv) texture2D(_sampler, _uv)
+uniform vec4 u_vx_skip_off_face;
 uniform vec4 u_defocus;
 uniform vec4 u_vec_pincushion_x_quad;
 uniform vec4 u_vec_pincushion_y_quad;
@@ -277,14 +278,28 @@ vec3 sample_defocused(vec2 uv)
 }
 void main()
 {
-	float tube_active=tube_active_amount();vec2 emit_uv=vector_geometry_uv(emission_uv(v_texcoord0));
+	float tube_active=tube_active_amount();
+	vec2 tube_aspect_v=tube_aspect();vec2 tube_q=tube_quad_coord(v_texcoord0,tube_active);
+	float tube_sd=tube_signed_distance_at(tube_q,tube_aspect_v,tube_active);
+	// Evaluate both fwidth-based masks before any pixel-dependent return.
+	float face=tube_face_factor_at(tube_sd,tube_active);
+	vec3 phosphor_tint=max(u_phosphor_color.rgb,vec3_splat(0.0));
+	vec3 bezel=vec3_splat(0.0);float band=bezel_band_at(tube_sd,tube_active);
+	if(band>0.0)bezel=bezel_corner_light(emission_uv(v_texcoord0))*phosphor_tint*(band*max(u_bezel_glow_strength.x,0.0));
+	// Apply after shape_glow so changing HDR Beam Peak does not reveal more of the nonlinear tail.
+	float glow_compensation=max(u_hdr_glow_compensation.x,0.0);
+	// The Vectrex chain alone opts in. Outside the glass only bezel light
+	// survives. Keep the full composite even for fractional edge coverage.
+	if(u_vx_skip_off_face.x>0.0 && face==0.0)
+	{
+		gl_FragColor=vec4(bezel*glow_compensation,1.0)*v_color0;
+		return;
+	}
+	float vignette=tube_vignette_at(tube_q,tube_aspect_v,tube_active);
+	vec2 emit_uv=vector_geometry_uv(emission_uv(v_texcoord0));
 	bool emit_outside=emit_uv.x<0.0||emit_uv.x>1.0||emit_uv.y<0.0||emit_uv.y>1.0;vec3 base=emit_outside?vec3_splat(0.0):sample_defocused(emit_uv);
 	float core_limit=u_masked_core_peak_emit.x;float core_peak=max(base.r,max(base.g,base.b));
 	if(core_limit>0.0&&core_peak>core_limit)base*=core_limit/core_peak;
-	vec2 tube_aspect_v=tube_aspect();vec2 tube_q=tube_quad_coord(v_texcoord0,tube_active);
-	float tube_sd=tube_signed_distance_at(tube_q,tube_aspect_v,tube_active);
-	float face=tube_face_factor_at(tube_sd,tube_active),vignette=tube_vignette_at(tube_q,tube_aspect_v,tube_active);
-	vec3 phosphor_tint=max(u_phosphor_color.rgb,vec3_splat(0.0));
 	// Rear print shadow. Room light reaches the phosphor only after crossing the plate, so where the
 	// rear ink is opaque the tube face behind it is unlit - and because the light arrives at an angle
 	// across an air gap, that unlit patch is DISPLACED from the ink itself. The displacement and the
@@ -328,10 +343,6 @@ void main()
 	}
 	glow*=phosphor_tint;optical*=phosphor_tint;
 	vec3 global_out=max(u_convergence_global_color.rgb,vec3_splat(0.0))*phosphor_tint*global_weight*face;
-	vec3 bezel=vec3_splat(0.0);float band=bezel_band_at(tube_sd,tube_active);
-	if(band>0.0)bezel=bezel_corner_light(emission_uv(v_texcoord0))*phosphor_tint*(band*max(u_bezel_glow_strength.x,0.0));
-	// Apply after shape_glow so changing HDR Beam Peak does not reveal more of the nonlinear tail.
-	float glow_compensation=max(u_hdr_glow_compensation.x,0.0);
 	vec3 composite=(base+(glow+optical)*glow_compensation)*face+ambient+(global_out+bezel)*glow_compensation;
 	gl_FragColor=vec4(composite,1.0)*v_color0;
 }
