@@ -181,6 +181,16 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 		}
 	}
 
+	// Scissor only Vectrex pool update and emission. Keep the view clear
+	// and both ping-pong page flips even when the current beam is empty.
+	const auto &pool = prim.m_phosphor_bounds;
+	if (pool.width == view_width && pool.height == view_height &&
+		pool.left < pool.right && pool.top < pool.bottom &&
+		((m_name == "Phosphor" && m_output == "phos_pool") ||
+		 (m_name == "Phosphor Apply" && m_output == "internal")) &&
+		!bgfx::getCaps()->originBottomLeft)
+		bgfx::setScissor(pool.left, pool.top, pool.right - pool.left, pool.bottom - pool.top);
+
 	m_effect->submit(view);
 
 	if (m_targets.target(screen, m_output) != nullptr)

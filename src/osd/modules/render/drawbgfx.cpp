@@ -7480,8 +7480,10 @@ int renderer_bgfx::draw(int update)
 			// used to pad inactive slots, which would otherwise pull the box to (0,0).
 			const float glow_window_w = float(s_width[window_index]);
 			const float glow_window_h = float(s_height[window_index]);
+			const bool track_phosphor = !strcmp(window().machine().system().name, "vectrex");
 			float left = glow_window_w, top = glow_window_h, right = 0, bottom = 0;
-			auto include_glow = [&](const AnalyticLineVertex *v, int count)
+			float pl = glow_window_w, pt = glow_window_h, pr = 0, pb = 0;
+			auto include_vertices = [](const AnalyticLineVertex *v, int count, float &left, float &top, float &right, float &bottom)
 			{
 				for (; count >= 3; count -= 3, v += 3)
 				{
@@ -7496,6 +7498,10 @@ int renderer_bgfx::draw(int update)
 						bottom = std::max(bottom, v[i].m_y);
 					}
 				}
+			};
+			auto include_glow = [&](const AnalyticLineVertex *v, int count)
+			{
+				include_vertices(v, count, left, top, right, bottom);
 			};
 			int glow_verts = 0;
 			bool glow_alloc = false;
@@ -7707,6 +7713,13 @@ int renderer_bgfx::draw(int update)
 													   pile_grid_at(vprim->bounds.x1, vprim->bounds.y1));
 									put_analytic_line(vprim, body_ptr, gptr, optr, npptr, rptr, rscap, recap, gcap_s, gcap_e, sps, dsc, pile_us, 1.0f,
 											vp_dimmed ? vp_body_rgb : nullptr);
+									if (track_phosphor)
+									{
+										if (!vp_aux_only)
+											include_vertices(body_ptr, verts_per_line, pl, pt, pr, pb);
+										if (npptr)
+											include_vertices(npptr, NP_VPL, pl, pt, pr, pb);
+									}
 									if (gptr)
 									{
 										include_glow(gptr, m_glow_vpl);
@@ -7727,6 +7740,29 @@ int renderer_bgfx::draw(int update)
 							vprim = vprim->next();
 						}
 					}
+				}
+			}
+			// The pool can outlive a glow redraw or a repeat present. Grow the
+			// half-open rectangle until the native pool dimensions change.
+			if (track_phosphor && glow_window_w > 0 && glow_window_h > 0)
+			{
+				const int w = std::max(1, int(glow_window_w * m_vec_effective_scale + 0.5f));
+				const int h = std::max(1, int(glow_window_h * m_vec_effective_scale + 0.5f));
+				auto &pool = m_vec_phosphor_bounds;
+				if (pool.width != w || pool.height != h)
+					pool = { w, h, w, h, 0, 0 };
+				if (!m_line_analytic || m_vec_supersample != 1)
+					pool = { w, h, 0, 0, w, h };
+				else if (pl < pr && pt < pb)
+				{
+					// Include raster rounding and the linearize/compose sampler footprints.
+					constexpr int guard = 4;
+					const double sx = double(w) / glow_window_w;
+					const double sy = double(h) / glow_window_h;
+					pool.left = std::min(pool.left, std::max(0, int(std::floor(std::max(pl, 0.0f) * sx)) - guard));
+					pool.top = std::min(pool.top, std::max(0, int(std::floor(std::max(pt, 0.0f) * sy)) - guard));
+					pool.right = std::max(pool.right, std::min(w, int(std::ceil(std::min(pr, glow_window_w) * sx)) + guard));
+					pool.bottom = std::max(pool.bottom, std::min(h, int(std::ceil(std::min(pb, glow_window_h) * sy)) + guard));
 				}
 			}
 			vector_perf_geometry_end = bx::getHPCounter();
@@ -8239,7 +8275,7 @@ int renderer_bgfx::draw(int update)
 			m_chains->inject_vector_screen(vec_color,
 				render_w, render_h,
 				m_vec_fb_w, m_vec_fb_h,
-				content_w, content_h, m_vec_glow_bounds);
+				content_w, content_h, m_vec_glow_bounds, m_vec_phosphor_bounds);
 
 			// One line for the glow cascade's real pixel sizes. How far the bloom reaches is set by how
 			// many of these texels its blur radius covers, so comparing two machines slider for slider

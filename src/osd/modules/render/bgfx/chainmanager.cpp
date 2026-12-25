@@ -940,7 +940,7 @@ uint32_t chain_manager::process_screen_quad(uint32_t view, uint32_t screen, scre
 //     set apply_tint=true on any entry (misc/blit does not).
 void chain_manager::inject_vector_screen(bgfx::TextureHandle color_tex,
 	uint16_t width, uint16_t height, uint16_t vec_fb_w, uint16_t vec_fb_h,
-	uint16_t content_width, uint16_t content_height, const glow_bounds &bounds)
+	uint16_t content_width, uint16_t content_height, const glow_bounds &bounds, const glow_bounds &phosphor_bounds)
 {
 	// (1) Set native dims first so any TARGET_STYLE_NATIVE targets get correct sizes.
 	//
@@ -988,6 +988,8 @@ void chain_manager::inject_vector_screen(bgfx::TextureHandle color_tex,
 	prim.m_content_width  = content_width;
 	prim.m_content_height = content_height;
 	prim.m_glow_bounds = bounds;
+	if (!m_chain_names.empty() && m_chain_names[0] == "vector-vectrex")
+		prim.m_phosphor_bounds = phosphor_bounds;
 	prim.m_tex_width      = float(vec_fb_w);
 	prim.m_tex_height     = float(vec_fb_h);
 	prim.m_rowpixels      = vec_fb_w;

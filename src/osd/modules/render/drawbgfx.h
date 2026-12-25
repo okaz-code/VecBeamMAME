@@ -568,6 +568,7 @@ private:
 	// the final composite so Glow Tail Curve / Black Toe affect ordinary glow only.
 	bgfx::FrameBufferHandle m_vec_optical_fb = BGFX_INVALID_HANDLE;
 	chain_manager::glow_bounds m_vec_glow_bounds;
+	chain_manager::glow_bounds m_vec_phosphor_bounds;
 	uint16_t m_vec_glow_fb_w = 0;
 	uint16_t m_vec_glow_fb_h = 0;
 	// No-persist FBO: short-dwell junction dots are drawn here (bypassing the phosphor pool) so a
