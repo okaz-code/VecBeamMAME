@@ -919,6 +919,9 @@ uint32_t chain_manager::process_screen_quad(uint32_t view, uint32_t screen, scre
 	bgfx_chain* chain = screen_chain(screen);
 	const bool repeat_fast_path = vector_repeat && chain->supports_vector_repeat();
 	uint32_t used_views = repeat_fast_path ? chain->prepare_vector_repeat(view, screen) : 0;
+	// Only these chains reconstruct from lo3 with four box reductions.
+	prim.m_mono_glow = screen < m_chain_names.size()
+		&& (m_chain_names[screen] == "vector-monochrome" || m_chain_names[screen] == "vector-vectrex");
 	used_views += chain->process(prim, view + used_views, screen, m_textures, window, repeat_fast_path);
 	return used_views;
 }

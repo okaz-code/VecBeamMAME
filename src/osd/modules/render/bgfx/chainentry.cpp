@@ -122,17 +122,17 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 		if (u) u->set(const_cast<float*>(uvals.data()), sizeof(float) * 4);
 	}
 
-	// Keep the full viewport, UVs and view clear. Only restrict fragment work
-	// for the first two Wide Glow reductions, never the reconstruction passes.
+	// Keep the full viewport, UVs and view clear. Restrict only fragment work.
 	const bool ds0 = m_name == "wide_glow_ds0" && m_output == "glow_lo0" && m_inputs[0]->texture() == "glow";
 	const bool ds1 = m_name == "wide_glow_ds1" && m_output == "glow_lo1" && m_inputs[0]->texture() == "glow_lo0";
+	const bool us0 = prim.m_mono_glow && m_name == "wide_glow_us0" && m_output == "glow_lo0" && m_inputs[0]->texture() == "glow_lo1";
+	const bool us1 = prim.m_mono_glow && m_name == "wide_glow_us1" && m_output == "glow_lo1" && m_inputs[0]->texture() == "glow_lo2";
 	auto box = prim.m_glow_bounds;
-	if ((ds0 || ds1) && box.width > 0 && box.height > 0 && !bgfx::getCaps()->originBottomLeft)
+	if ((ds0 || ds1 || us0 || us1) && box.width > 0 && box.height > 0 && !bgfx::getCaps()->originBottomLeft)
 	{
 		// Cover the widest kernel (+/-2 texels), filtering and rounding at each step.
-		auto project = [&box](int w, int h)
+		auto project = [&box](int w, int h, int pad)
 		{
-			constexpr int pad = 4;
 			const double sx = double(w) / box.width;
 			const double sy = double(h) / box.height;
 			box = { w, h,
@@ -141,17 +141,41 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 				std::min(w, int(std::ceil((box.right + pad) * sx))),
 				std::min(h, int(std::ceil((box.bottom + pad) * sy))) };
 		};
-		if (ds1)
+		if (us0 || us1)
+		{
+			// Propagate nonzero support through every level, including unscissored
+			// passes. Round outwards at actual target sizes (odd dimensions matter).
+			// Box taps need 2 source texels with filtering, Gaussian taps need 3.
+			bgfx_target *levels[] = {
+				m_targets.target(screen, "glow_lo0"), m_targets.target(screen, "glow_lo1"),
+				m_targets.target(screen, "glow_lo2"), m_targets.target(screen, "glow_lo3") };
+			for (auto *level : levels)
+			{
+				if (!level || !level->width() || !level->height())
+				{
+					box = {};
+					break;
+				}
+				project(level->width(), level->height(), 2);
+			}
+			if (box.width && box.height)
+			{
+				project(levels[2]->width(), levels[2]->height(), 3);
+				if (us0)
+					project(levels[1]->width(), levels[1]->height(), 3);
+			}
+		}
+		else if (ds1)
 		{
 			auto *lo0 = m_targets.target(screen, "glow_lo0");
 			if (lo0 && lo0->width() && lo0->height())
-				project(lo0->width(), lo0->height());
+				project(lo0->width(), lo0->height(), 4);
 			else
 				box = {};
 		}
 		if (box.width && box.height)
 		{
-			project(view_width, view_height);
+			project(view_width, view_height, (us0 || us1) ? 3 : 4);
 			if (box.left < box.right && box.top < box.bottom)
 				bgfx::setScissor(box.left, box.top, box.right - box.left, box.bottom - box.top);
 		}

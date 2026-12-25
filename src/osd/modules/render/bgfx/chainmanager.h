@@ -62,6 +62,7 @@ public:
 		uint16_t m_content_width = 0;
 		uint16_t m_content_height = 0;
 		glow_bounds m_glow_bounds;
+		bool m_mono_glow = false;
 		float m_tex_width = 0.0f;
 		float m_tex_height = 0.0f;
 		int m_rowpixels = 0;
