@@ -2,9 +2,8 @@ $input v_color0, v_texcoord0
 
 // license:BSD-3-Clause
 // copyright-holders:okaz-code
-// 13-tap Gaussian upsample for the ladder bloom.
-// Samples the lower-resolution acc(n+1) with a ~sigma 1.3 (source-texel) gaussian out to +-2
-// texels and adds the result into acc(n) under ADD blend (blend state from vector_upsample.json).
+// 13-tap Gaussian upsample for Wide Glow. Sample the next coarser level out to
+// +/-2 source texels and overwrite the finer level without accumulating its old contents.
 // The old 9-tap 1-2-1 tent only reached +-1 texel, so reconstructing a very low-res deep level by a
 // large factor left piecewise-linear facets (diagonal block banding) in the wide glow. Widening the
 // support to +-2 with gaussian weights smooths those facets out while staying one pass / cheap.

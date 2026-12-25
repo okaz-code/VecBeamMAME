@@ -1,18 +1,9 @@
 // license:BSD-3-Clause
 // copyright-holders:okaz-code
-// 9-tap tent upsample under pure ADD blend (srcColor=1, dstColor=1).
-// Used by the Stage 2 ladder bloom's up passes (acc(n+1) -> acc(n)) instead of
-// vector_blit_add's single bilinear tap, to suppress diamond/star artifacts from
-// repeated bilinear up-adds.
-// u_blit_intensity.x: contribution weight (the ladder up passes use 1.0)
+// Wide Glow reconstructs the coarsest level with a 13-tap Gaussian at each step.
+// Overwrite the destination. Only Glow Accum Wide adds to the narrow glow.
+// u_blit_intensity.x scales the reconstructed level (Glow Wide Reach on colour us4).
 {
-	"blend": {
-		"equation": "add",
-		"srcColor": "1",
-		"dstColor": "1",
-		"srcAlpha": "1",
-		"dstAlpha": "1"
-	},
 	"depth": { "function": "always" },
 	"cull": { "mode": "none" },
 	"write": { "rgb": true, "alpha": true },
