@@ -163,7 +163,7 @@
 		{"type":"float","name":"z_rise_tau","text":"Z Rise Time (us)","default":10.0,"min":0.0,"max":20.0,"step":0.01,"format":"%1.2f","screen":"vector","advanced":true},
 
 		// ---- Focus and defocus ----
-		{"type":"vec2","name":"defocus","text":"Defocus (beam blur), ","default":[0.4,0.4],"max":[2.0,2.0],"min":[0.0,0.0],"step":0.1,"format":"%1.1f","screen":"vector","advanced":true},
+		{"type":"vec2","name":"defocus","text":"Defocus (beam blur), ","default":[0.4,0.8],"max":[2.0,2.0],"min":[0.0,0.0],"step":0.1,"format":"%1.1f","screen":"vector","advanced":true},
 		{"type":"float","name":"edge_defocus","text":"Edge Defocus","default":0.1,"min":0.0,"max":8.0,"step":0.1,"format":"%1.1f","screen":"vector","advanced":true},
 		{"type":"float","name":"edge_defocus_curve","text":"Edge Defocus Curve","default":3.0,"min":0.5,"max":4.0,"step":0.1,"format":"%1.1f","screen":"vector","advanced":true},
 
