@@ -123,7 +123,9 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 	}
 
 	// Keep the full viewport, UVs and view clear. Restrict only fragment work.
-	const bool ds0 = m_name == "wide_glow_ds0" && m_output == "glow_lo0" && m_inputs[0]->texture() == "glow";
+	// ds0 writes glow_lo1 on the chains that skip the largest level. Its box comes straight from
+	// the glow buffer, so the output size does not matter.
+	const bool ds0 = m_name == "wide_glow_ds0" && (m_output == "glow_lo0" || m_output == "glow_lo1") && m_inputs[0]->texture() == "glow";
 	const bool ds1 = m_name == "wide_glow_ds1" && m_output == "glow_lo1" && m_inputs[0]->texture() == "glow_lo0";
 	const bool us0 = prim.m_mono_glow && m_name == "wide_glow_us0" && m_output == "glow_lo0" && m_inputs[0]->texture() == "glow_lo1";
 	const bool us1 = prim.m_mono_glow && m_name == "wide_glow_us1" && m_output == "glow_lo1" && m_inputs[0]->texture() == "glow_lo2";
