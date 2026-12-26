@@ -2908,6 +2908,8 @@ const vec_slider_def VEC_SLIDER_DEFS[] = {
 	{ "point_brightness_scale", &renderer_bgfx::vec_slider_cache::point_brightness_scale, 1.0f },
 	{ "ray_angle", &renderer_bgfx::vec_slider_cache::ray_angle, 15.0f },
 	{ "ray_count_rand", &renderer_bgfx::vec_slider_cache::ray_count_rand, 0.0f },
+	{ "hotspot_gain", &renderer_bgfx::vec_slider_cache::hotspot_gain, 0.0f },
+	{ "hotspot_sigma", &renderer_bgfx::vec_slider_cache::hotspot_sigma, 4.0f },
 	{ "ray_gain", &renderer_bgfx::vec_slider_cache::ray_gain, 0.0f },
 	{ "ray_length", &renderer_bgfx::vec_slider_cache::ray_length, 60.0f },
 	{ "ray_length_rand", &renderer_bgfx::vec_slider_cache::ray_length_rand, 0.0f },
@@ -4956,10 +4958,11 @@ void renderer_bgfx::put_analytic_line(render_primitive *prim, AnalyticLineVertex
 				const float ray_gain = m_vs.ray_gain;
 				const float rov_max  = m_vs.overload_max;
 				const float heat = std::clamp(line_over / ((rov_max > 1.0f) ? (rov_max - 1.0f) : 2.0f), 0.0f, 1.0f);
-				bool rays_on = point_optics && (ray_gain > 0.0f && heat > 0.0f);
-				if (rays_on && ring_min_dwell > 0.0f && prim->t0 >= 0.0 && prim->t1 > prim->t0
+				bool hot_point = point_optics && heat > 0.0f;
+				if (hot_point && ring_min_dwell > 0.0f && prim->t0 >= 0.0 && prim->t1 > prim->t0
 					&& (prim->t1 - prim->t0) * 1e6 < double(ring_min_dwell))
-					rays_on = false;
+					hot_point = false;
+				const bool rays_on = hot_point && ray_gain > 0.0f;
 				const float rsig = std::max(0.4f, m_vs.ray_width * res);
 				const float rlen = m_vs.ray_length * res * heat;
 				const float rang = m_vs.ray_angle * 0.017453293f;
@@ -4981,6 +4984,20 @@ void renderer_bgfx::put_analytic_line(render_primitive *prim, AnalyticLineVertex
 						std::min<uint32_t>(uint32_t(prim->color.b * sN * 255.0f + 0.5f), 255),
 						255);
 				};
+				// Only the monochrome chain exposes this option. The last point quad
+				// shares the optical submission even with starburst disabled.
+				const int hotspot = 6 * m_glow_rays_n * GLOW_RAY_SEGS;
+				if (m_ray_vpl > hotspot)
+				{
+					if (hot_point)
+					{
+						const float gain = m_vs.hotspot_gain * heat * heat * aux_scale;
+						set_dot(ray_vertex, hotspot, cx, cy, std::max(1.0f, m_vs.hotspot_sigma * res),
+								ray_color(1.0f), gain - 1.0f, 0.0f);
+					}
+					else
+						set_degenerate(ray_vertex, hotspot);
+				}
 				// Taper: a real glare streak widens and fades with distance until it dissolves into the
 				// background - a constant-brightness quad reads as a drawn LINE instead. Three abutting
 				// sub-segments per ray, sigma growing and gain dropping outward; collinear analytic
@@ -7464,7 +7481,8 @@ int renderer_bgfx::draw(int update)
 			m_optical_vpl = ooff;
 			// Rays: own budget, sized by aux_point_count (see below), not folded into m_glow_vpl.
 			m_glow_rays_n = g_rays;
-			m_ray_vpl = g_rays ? (6 * g_rays * GLOW_RAY_SEGS) : 0;
+			const bool hotspot_on = m_optical_separate && m_vs.hotspot_gain > 0.0f;
+			m_ray_vpl = 6 * g_rays * GLOW_RAY_SEGS + (hotspot_on ? 6 : 0);
 
 			// fill vertex data (classic: quad + rounded fans; analytic: one expanded quad)
 			int vertices = 0;
@@ -7582,8 +7600,14 @@ int renderer_bgfx::draw(int update)
 						// Ray buffer: sized by the aux point count (dwell dots only), not visible_count.
 						if (deposit_aux && ray_on && aux_point_count > 0)
 						{
-							const uint32_t rneeded = uint32_t(aux_point_count) * uint32_t(m_ray_vpl);
-							if (rneeded == bgfx::getAvailTransientVertexBuffer(rneeded, line_decl))
+							uint32_t rneeded = uint32_t(aux_point_count) * uint32_t(m_ray_vpl);
+							// Preserve the original starburst budget if the optional quad cannot fit.
+							if (hotspot_on && bgfx::getAvailTransientVertexBuffer(rneeded, line_decl) < rneeded)
+							{
+								m_ray_vpl -= 6;
+								rneeded = uint32_t(aux_point_count) * uint32_t(m_ray_vpl);
+							}
+							if (rneeded && rneeded == bgfx::getAvailTransientVertexBuffer(rneeded, line_decl))
 							{
 								bgfx::allocTransientVertexBuffer(&ray_tvb, rneeded, line_decl);
 								ray_alloc = (ray_tvb.data != nullptr);
@@ -8123,11 +8147,11 @@ int renderer_bgfx::draw(int update)
 			// The clauses, in order: new geometry to draw; rays, which land here instead of the glow
 			// buffer when the optical FBO exists; a genuinely empty new pass, so a cleared screen does
 			// not keep the last pass's halation; and a new pass with the effects switched OFF
-			// (m_optical_vpl / m_ray_vpl both zero, so nothing allocates), which still has to clear
-			// once or turning halation off would leave its last image behind forever. An allocation
+			// or no points left for the hotspot-only buffer. Both cases must clear stale light. An allocation
 			// FAILURE deliberately matches none of them: retaining the last complete optical image
 			// beats blacking it out, which is what the no-persist block does for the same reason.
-			const bool optical_off_clear = deposit_aux && m_optical_vpl == 0 && m_ray_vpl == 0;
+			const bool optical_off_clear = deposit_aux && m_optical_vpl == 0
+					&& (hotspot_on ? aux_point_count == 0 : m_ray_vpl == 0);
 			if (m_optical_separate && bgfx::isValid(m_vec_optical_fb)
 				&& (optical_alloc || ray_alloc || empty_vector_source || optical_off_clear))
 			{

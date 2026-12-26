@@ -511,6 +511,8 @@ public:
 		float point_brightness_scale = 1.0f;
 		float ray_angle = 15.0f;
 		float ray_count_rand = 0.0f;    // time-varying random suppression of individual rays (0 = all present)
+		float hotspot_gain = 0.0f;
+		float hotspot_sigma = 4.0f;
 		float ray_gain = 0.0f;
 		float ray_length = 60.0f;
 		float ray_length_rand = 0.0f;   // time-varying per-ray length wobble (0 = static pattern)
@@ -673,7 +675,7 @@ private:
 	// costs 6 * ray_count * GLOW_RAY_SEGS verts, drawn only for hot dwell points, but reserving that
 	// per LINE too (the old scheme) starved the transient vertex buffer in busy/text-heavy scenes
 	// (thousands of lines x >100 verts each) and froze the glow buffer for the whole scene.
-	int m_ray_vpl = 0;           // 6 * ray_count * GLOW_RAY_SEGS, 0 = rays off
+	int m_ray_vpl = 0;           // point stride: ray segments plus an optional six-vertex hotspot
 
 	// Vector linearity calibration (integrator gain error, like the board's Linear pot): each vector
 	// is drawn as (commanded vector) x gain from where the beam actually ended up, so the error
