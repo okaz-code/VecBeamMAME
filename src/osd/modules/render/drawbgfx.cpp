@@ -4984,7 +4984,7 @@ void renderer_bgfx::put_analytic_line(render_primitive *prim, AnalyticLineVertex
 						std::min<uint32_t>(uint32_t(prim->color.b * sN * 255.0f + 0.5f), 255),
 						255);
 				};
-				// Only the monochrome chain exposes this option. The last point quad
+				// The monochrome and Vectrex chains expose this option. The last point quad
 				// shares the optical submission even with starburst disabled.
 				const int hotspot = 6 * m_glow_rays_n * GLOW_RAY_SEGS;
 				if (m_ray_vpl > hotspot)
