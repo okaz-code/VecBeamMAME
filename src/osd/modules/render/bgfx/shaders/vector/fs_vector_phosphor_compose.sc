@@ -4,9 +4,9 @@ $input v_color0, v_texcoord0
 // copyright-holders:okaz-code
 // Phosphor COMPOSE pass - fuses the former "Phosphor Apply" (pool emit), "NoPersist Combine"
 // (no-persist FBO add) and "Phosphor Tint" (channel gain) trio into ONE full-res pass (two full-res
-// passes saved per frame; the math is unchanged):
+// passes saved per frame). Bright Core Whitening adds a fresh-only tint correction:
 //
-//   internal = (pool_peak * S(age) + np * u_np_gain) * u_line_channel_gain
+//   internal = (lit + np * u_np_gain) * u_line_channel_gain + lit * coreLift
 //
 //   - S is the same Hill sigmoid as fs_vector_phosphor_emit (S(0)=1, S(half)=0.5, 0 at total_ms).
 //   - np is the no-persist FBO (line caps / short-dwell junction dots: bright while drawn, no
@@ -56,6 +56,7 @@ uniform vec4 u_phos_rgb;          // rgb = per-channel half-life multiplier; 1,1
 uniform vec4 u_phos_peak;
 uniform vec4 u_fresh_gain;
 uniform vec4 u_np_gain;           // (gain, 0, 0, 0): cap_no_persist slider, 0 = off
+uniform vec4 u_core_whitening; // x = fresh monochrome core tint relief
 uniform vec4 u_line_channel_gain; // (r, g, b, 0): phosphor_color slider
                                   // peak (no decay/np), 2 = pool age map (white = 50 ms), 3 = decayed
                                   // pool display without the np add, 4 = the CURRENT excitation frame
@@ -138,6 +139,22 @@ void main()
 	// the error could only show as live content displayed at a DECAYED level - taking max with the
 	// current frame makes that entire failure class invisible by construction. In the normal case
 	// (pixel re-excited this present) pool == cur and this is exactly the previous output.
+	// Only relax the phosphor tint on a bright, neutral current hit. Allow
+	// for RG11B10F rounding, but leave coloured Imager segments alone.
+	// A stronger surviving peak must retain its original tint.
+	vec3 tint = u_line_channel_gain.rgb;
+	vec3 coreLift = vec3_splat(0.0);
+	if (u_core_whitening.x > 0.0)
+	{
+		float hi = max(fresh.r, max(fresh.g, fresh.b));
+		float lo = min(fresh.r, min(fresh.g, fresh.b));
+		float prior = max(lit.r, max(lit.g, lit.b));
+		if (hi > 1.0 && lo >= hi * 0.9375 && hi >= prior)
+		{
+			float white = max(tint.r, max(tint.g, tint.b));
+			coreLift = (vec3_splat(white) - tint) * (u_core_whitening.x * smoothstep(1.0, 4.5, hi));
+		}
+	}
 	lit = max(lit, fresh);
 	// Fresh-excitation gain, applied in the pool's own scale rather than to the raw s_cur sample -
 	// the two are not commensurate (measured about 5:1 on asteroid, and more before the roll-off), so
@@ -147,6 +164,8 @@ void main()
 		lit *= u_fresh_gain.x;
 	lit *= phos_flash(min(poolAge.r, min(poolAge.g, poolAge.b)));
 
+	// Exclude the independent no-persistence glow from whitening.
+	vec3 lift = lit * coreLift;
 	lit += AUX_TEX2D(s_np, v_texcoord0).rgb * u_np_gain.x;
-	gl_FragColor = vec4(lit * u_line_channel_gain.rgb, 1.0);
+	gl_FragColor = vec4(lit * tint + lift, 1.0);
 }

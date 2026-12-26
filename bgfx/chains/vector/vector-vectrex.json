@@ -56,6 +56,7 @@
 		{"type":"int_enum","name":"advanced_sliders","text":"Advanced Parameters","default":0,"min":0,"max":1,"step":1,"format":"%s","screen":"vector","strings":["Off (hide [-] group)","On (show all)"]},
 
 		// ---- Color adjustment ----
+		{"type":"float","name":"core_whitening","text":"Bright Core Whitening","default":0.50,"min":0.0,"max":1.0,"step":0.05,"format":"%1.2f","screen":"vector","advanced":true},
 		{"type":"color","name":"phosphor_color","text":"Phosphor Color ","default":[0.3,0.6,1.0],"max":[1.0,1.0,1.0],"min":[0.0,0.0,0.0],"step":0.01,"format":"%1.2f","screen":"vector","advanced":true},
 
 		// ---- Glow and bloom ----
@@ -297,11 +298,12 @@
 		  "uniforms": [ { "uniform": "u_phos_over_keep", "slider": "phosphor_over_persistence" }, { "uniform": "u_phos_peak", "slider": "masked_core_peak" } ], "output": "phos_pool" },
 
 		{ "effect": "vector/vector_phosphor_compose", "name": "Phosphor Apply",
-		  "_comment": "single compose pass replacing the former Phosphor Apply (pool emit) + NoPersist Combine + Phosphor Tint trio - two full-res passes saved, math unchanged: internal = (pool_peak * S(age) + npglow * cap_no_persist) * phosphor_color. The no-persist FBO holds short-dwell junction dots (bright while drawn, no afterimage, never fed into the glow cascade); the old pass pair's net 0.3745 x 2.67 = 0.99991 add is exactly 1.0 here (that was the intent), and u_np_gain=0 both reproduces the old disablewhen skip and guards stale np content. The entry keeps the name 'Phosphor Apply' because the renderer injects u_phos into it by name.",
+		  "_comment": "single compose pass replacing the former Phosphor Apply (pool emit) + NoPersist Combine + Phosphor Tint trio - two full-res passes saved. Bright Core Whitening corrects only the current bright neutral beam after tint, excluding no-persist glow and leaving the pool unchanged. The no-persist FBO holds short-dwell junction dots (bright while drawn, no afterimage, never fed into the glow cascade); the old pass pair's net 0.3745 x 2.67 = 0.99991 add is exactly 1.0 here (that was the intent), and u_np_gain=0 both reproduces the old disablewhen skip and guards stale np content. The entry keeps the name 'Phosphor Apply' because the renderer injects u_phos into it by name.",
 		  "input": [ { "sampler": "s_tex", "target": "phos_pool" }, { "sampler": "s_np", "texture": "npglow" }, { "sampler": "s_cur", "target": "internal" }, { "sampler": "s_age", "target": "phos_pool", "attachment": 1 } ],
 		  "uniforms": [
 			{ "uniform": "u_np_gain",           "slider": "cap_no_persist" }, { "uniform": "u_fresh_gain", "slider": "fresh_hit_gain" },
 			{ "uniform": "u_phos_peak",         "slider": "masked_core_peak" },
+			{ "uniform": "u_core_whitening", "slider": "core_whitening" },
 			{ "uniform": "u_line_channel_gain", "slider": "phosphor_color" } ],
 		  "output": "internal" },
 
