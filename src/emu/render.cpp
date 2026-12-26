@@ -2613,6 +2613,26 @@ void render_target::add_container_primitives(render_primitive_list &list, const 
 				prim->cap_flags = curitem.cap_flags();
 				prim->flags |= curitem.flags();
 
+				// Test in source screen units, before rotation and pixel rounding. A parked
+				// beam and ordinary strokes must keep their original snapped coordinates.
+				if (m_vector_short_lines && PRIMFLAG_GET_VECTOR(curitem.flags()) && container.screen())
+				{
+					auto const &source = curitem.bounds();
+					auto const &vis = container.screen()->visible_area();
+					float const dx = (source.x1 - source.x0) * vis.width();
+					float const dy = (source.y1 - source.y0) * vis.height();
+					float const length2 = dx * dx + dy * dy;
+					if (length2 > 0.0f && length2 <= 0.5f * 0.5f)
+					{
+						prim->bounds.x0 = xoffs + bounds.x0 * xscale;
+						prim->bounds.y0 = yoffs + bounds.y0 * yscale;
+						prim->bounds.x1 = xoffs + bounds.x1 * xscale;
+						prim->bounds.y1 = yoffs + bounds.y1 * yscale;
+						prim->full_bounds = prim->bounds;
+						prim->subpixel_line = (prim->bounds.x0 != prim->bounds.x1 || prim->bounds.y0 != prim->bounds.y1);
+					}
+				}
+
 				// clip the primitive
 				if (m_vector_overscan_clip && PRIMFLAG_GET_VECTOR(curitem.flags()))
 				{

@@ -3400,7 +3400,7 @@ static bool vector_primitive_is_point(render_primitive const &prim, float thresh
 {
 	const float dx = prim.full_bounds.x1 - prim.full_bounds.x0;
 	const float dy = prim.full_bounds.y1 - prim.full_bounds.y0;
-	return dx * dx + dy * dy <= threshold * threshold;
+	return !prim.subpixel_line && dx * dx + dy * dy <= threshold * threshold;
 }
 
 // Render one optical-role layout element into an off-screen ink mask.  The complete layout
@@ -6708,7 +6708,7 @@ int renderer_bgfx::draw(int update)
 						continue;
 					const float ddx = p->bounds.x1 - p->bounds.x0, ddy = p->bounds.y1 - p->bounds.y0;
 					const float len = sqrtf(ddx * ddx + ddy * ddy);
-					const bool is_pt = (len <= pt_thresh);
+					const bool is_pt = !p->subpixel_line && (len <= pt_thresh);
 					if (stroke_agg_on && p->beam_energy < 0.0f)
 					{
 						if (p->cap_flags & 1u)   // RAMP-on: a new stroke begins here
@@ -6761,7 +6761,7 @@ int renderer_bgfx::draw(int update)
 					const float dx = p->bounds.x1 - p->bounds.x0;
 					const float dy = p->bounds.y1 - p->bounds.y0;
 					const float len = sqrtf(dx * dx + dy * dy);
-					if (len <= pt_thresh)
+					if (!p->subpixel_line && len <= pt_thresh)
 						continue;
 					float stroke_speed = -1.0f;
 					auto sit = m_stroke_speed.find(p);
@@ -7032,7 +7032,7 @@ int renderer_bgfx::draw(int update)
 					if (p->type != render_primitive::LINE || !PRIMFLAG_GET_VECTOR(p->flags)) continue;
 					const float dx = p->bounds.x1 - p->bounds.x0, dy = p->bounds.y1 - p->bounds.y0;
 					const float len = sqrtf(dx * dx + dy * dy);
-					const bool is_point = len <= pt_thresh;
+					const bool is_point = !p->subpixel_line && len <= pt_thresh;
 					const bool has_direction = len > 1e-4f;
 					const float dir_x = has_direction ? dx / len : 0.0f;
 					const float dir_y = has_direction ? dy / len : 0.0f;
@@ -9706,6 +9706,8 @@ render_primitive_list *renderer_bgfx::get_primitives()
 
 	window().target()->set_transform_container(!chain_transform);
 	window().target()->set_vector_overscan_clip(analytic_vector);
+	window().target()->set_vector_short_lines(analytic_vector && m_line_analytic
+			&& !strcmp(window().machine().system().name, "vectrex"));
 	m_vector_present_primlist = &window().target()->get_primitives();
 	m_vector_present_prim_w = wdim.width();
 	m_vector_present_prim_h = wdim.height();

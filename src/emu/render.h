@@ -267,6 +267,7 @@ public:
 	float               width = 0.0F;       // width (for line primitives)
 	float               beam_energy = 0.0F; // normalized (0..1) beam energy for renderer overload/overdrive effects (0 = none; ignored by stock renderers)
 	u8                  cap_flags = 0U;     // VECTOR_CAP_* metadata (ignored by stock renderers)
+	bool                subpixel_line = false; // nonzero vector kept at source precision, not a dwell point
 	double              t0 = -1.0;          // absolute machine time (s) the beam started drawing this line (< 0 = untimed; lines only)
 	double              t1 = -1.0;          // absolute machine time (s) the beam finished drawing this line
 	render_texinfo      texture;            // texture info (for quad primitives)
@@ -629,6 +630,7 @@ public:
 	void set_view(unsigned viewindex);
 	void set_max_texture_size(int maxwidth, int maxheight);
 	void set_transform_container(bool transform_container) { m_transform_container = transform_container; }
+	void set_vector_short_lines(bool enabled) { m_vector_short_lines = enabled; }
 	void set_vector_overscan_clip(bool vector_overscan_clip) { m_vector_overscan_clip = vector_overscan_clip; }
 	void set_keepaspect(bool keepaspect) { m_keepaspect = keepaspect; }
 	void set_scale_mode(int scale_mode) { m_scale_mode = scale_mode; }
@@ -761,6 +763,7 @@ private:
 	bool                    m_transform_container;      // determines whether the screen container is transformed by the core renderer,
 												// otherwise the respective render API will handle the transformation (scale, offset)
 	bool                    m_vector_overscan_clip;     // retain vector deflection outside the face for analytic pre-clip scaling
+	bool                    m_vector_short_lines = false; // keep short vector lines at subpixel precision
 	bool                    m_external_artwork;         // external artwork was loaded (driver file or override)
 };
 
