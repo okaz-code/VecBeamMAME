@@ -24,6 +24,7 @@ uniform vec4 u_phos2;   // x = energy-decay k (0 = off, uniform), y = hold_ms (n
 uniform vec4 u_phos_rgb; // rgb = per-channel half-life multiplier (blue phosphor shorter etc.); 1,1,1 = uniform
 uniform vec4 u_phos_reset; // x = meaningful fresh-hit floor; >0 makes every such hit replace old residue
 uniform vec4 u_phos_composite; // x > 0.5: a weaker hit cannot darken brighter surviving phosphor
+uniform vec4 u_phos_over_keep; // x = retained fraction above unit peak (Vectrex slider only)
 uniform vec4 u_phos_peak;  // x = direct-excitation peak limit applied before pool storage; 0 = off
 uniform vec4 u_phos_radiant; // x = RGB combination brightness: 0 peak-normalised, 1 physical additive, >1 emphasis
 // x = tube transfer exponent. THE TUBE'S OWN SATURATION, in chain space, where 1.0 is one
@@ -124,6 +125,15 @@ void main()
 		phos_two(ageE.r, tauN.r, u_phos.z, totN.r, accel, normP.r, overP.r),
 		phos_two(ageE.g, tauN.g, u_phos.z, totN.g, accel, normP.g, overP.g),
 		phos_two(ageE.b, tauN.b, u_phos.z, totN.b, accel, normP.b, overP.b));
+	// Reduce only the incoming pool deposit, before comparing it with surviving light.
+	// Apply reads the unmodified fresh frame separately. Scale RGB together for the imager.
+	if (u_phos_over_keep.x < 1.0)
+	{
+		float hit = max(cur.r, max(cur.g, cur.b));
+		if (hit > 1.0)
+			cur *= (1.0 + (hit - 1.0) * u_phos_over_keep.x) / hit;
+	}
+
 	float cur_energy     = phos_radiant_energy(cur);
 
 	vec3  peak;
