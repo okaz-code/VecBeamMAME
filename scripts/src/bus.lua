@@ -6099,6 +6099,8 @@ if BUSES["VECTREX"] then
 	files {
 		MAME_DIR .. "src/devices/bus/vectrex/cm33.cpp",
 		MAME_DIR .. "src/devices/bus/vectrex/cm33.h",
+		MAME_DIR .. "src/devices/bus/vectrex/cm33drc.cpp",
+		MAME_DIR .. "src/devices/bus/vectrex/cm33drc.h",
 		MAME_DIR .. "src/devices/bus/vectrex/slot.cpp",
 		MAME_DIR .. "src/devices/bus/vectrex/slot.h",
 		MAME_DIR .. "src/devices/bus/vectrex/rom.cpp",

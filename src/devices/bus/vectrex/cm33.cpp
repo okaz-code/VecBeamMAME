@@ -34,31 +34,6 @@ constexpr uint32_t CACHE_SIZE = 1 << 18;
 #define KEEP_BRANCH do { } while (0)
 #endif
 
-enum : uint8_t { LSL = 0, LSR, ASR, ROR, RRX };
-
-enum : uint8_t
-{
-	OP_UNDEF = 0, OP_NOP, OP_DSP, OP_FP, OP_COPROC,
-#define DP(n) OP_##n##_I, OP_##n##_R, OP_##n##_S
-	DP(AND), DP(BIC), DP(ORR), DP(ORN), DP(EOR), DP(ADD), DP(ADC), DP(SBC), DP(SUB), DP(RSB),
-	DP(MOV), DP(MVN), DP(TST), DP(TEQ), DP(CMP), DP(CMN),
-#undef DP
-	OP_SHIFT, OP_MUL, OP_MLA, OP_MLS, OP_MOVT, OP_ADDPC, OP_MOVPC,
-	OP_BX, OP_BLX, OP_B, OP_BCC, OP_BL, OP_CBZ, OP_CBNZ, OP_TBB, OP_TBH, OP_IT,
-	OP_SXTB, OP_SXTH, OP_UXTB, OP_UXTH, OP_REV, OP_REV16, OP_REVSH, OP_RBIT, OP_CLZ,
-	OP_UBFX, OP_SBFX, OP_BFI, OP_PKH, OP_SSAT, OP_USAT,
-	OP_SMULL, OP_UMULL, OP_SMLAL, OP_UMLAL, OP_UMAAL, OP_SDIV, OP_UDIV,
-	// loads and stores: _I = [rn, #imm], _R = [rn, rm, lsl #ra], _W = with writeback (sh bit 0: pre-indexed)
-#define LS(n) OP_##n##_I, OP_##n##_R, OP_##n##_W
-	LS(LDR), LS(LDRH), LS(LDRB), LS(LDRSH), LS(LDRSB), LS(STR), LS(STRH), LS(STRB),
-#undef LS
-	OP_LDRLIT, OP_LDM, OP_STM, OP_LDRD, OP_STRD,
-	OP_LDREX, OP_STREX, OP_CLREX, OP_LDA, OP_STL, OP_TT,
-	OP_SVC, OP_BKPT, OP_CPS, OP_MRS, OP_MSR, OP_WFI, OP_WFE, OP_SEV,
-	OP_VLDR, OP_VSTR, OP_VLDM, OP_VSTM, OP_VMUL, OP_VADD, OP_VSUB, OP_VMLA, OP_VMLS, OP_VFMA, OP_VFMS, OP_VDIV,
-	OP_VMOV, OP_VABS, OP_VNEG, OP_VSQRT, OP_VMOVI, OP_VCMP, OP_VCMPZ, OP_VMOV_SR, OP_VMOV_RS, OP_VMRS_APSR
-};
-
 inline uint32_t ror32(uint32_t v, int n) { n &= 31; return n ? (v >> n) | (v << (32 - n)) : v; }
 
 inline int32_t sat_signed(int64_t v, int bits, bool &q)
@@ -129,7 +104,7 @@ inline uint16_t float_to_half(float f)
 
 
 cm33_core::cm33_core(cm33_host &host, int id) :
-	m_host(host), m_sram(host.m_sram.get()), m_psram(host.m_psram.get()), m_id(id),
+	m_host(host), m_jit(nullptr), m_sram(host.m_sram.get()), m_psram(host.m_psram.get()), m_id(id),
 	m_cache(std::make_unique<dec []>(CACHE_SIZE))
 {
 	m_total = m_ninstr = 0;
@@ -663,7 +638,7 @@ void cm33_core::idle_loop(uint32_t target)
 	if (m_pc - target > 64)
 		return;
 	// what the round read is only current if all of it ran in this slice
-	bool const whole = std::exchange(m_loop_whole, true);
+	bool const whole = std::exchange(m_loop_whole, 1);
 	if (m_loop_pc != m_pc || m_loop_stores != m_stores)
 	{
 		m_loop_pc = m_pc;
@@ -744,7 +719,7 @@ bool cm33_core::wait_loop(uint32_t target)
 
 	// was the last thing that ran exactly one round of it?
 	uint64_t const now = cycles();
-	bool const whole = std::exchange(m_loop_whole, true);
+	bool const whole = std::exchange(m_loop_whole, 1);
 	bool const again = m_wait_pc == m_pc && m_wait_stores == m_stores &&
 			now - m_wait_cycles == uint64_t(w.cost) && m_ninstr - m_wait_instr == uint64_t(w.len);
 	if (!again)
@@ -1997,9 +1972,47 @@ void cm33_core::run(int cycles)
 	m_pc = m_npc;
 	m_loop_whole = false;
 
+	if (m_jit)
+		run_jit();
+	else
+		interpret<RUN_ALL>();
+}
+
+// Translated code runs up to the point where what is left of the slice may not be enough for the next few
+// instructions; those, and code that has not run often enough to be translated, are interpreted.
+void cm33_core::run_jit()
+{
 	while (m_icount > 0)
 	{
 		if (UNEXPECTED(m_attn || m_sleeping))
+		{
+			if (!attention())
+			{
+				m_icount = 0;
+				break;
+			}
+		}
+		if (!m_it)
+		{
+			cm33_jit::result const r = m_jit->execute(*this);
+			if (r == cm33_jit::LEFT)
+				continue;
+			if (r == cm33_jit::TAIL)
+			{
+				interpret<RUN_ALL>();
+				break;
+			}
+		}
+		interpret<RUN_BLOCK>();
+	}
+}
+
+template <int Mode> void cm33_core::interpret()
+{
+	uint32_t next = m_npc;
+	while ((Mode == RUN_ONE) || (m_icount > 0 && (Mode == RUN_ALL || m_npc == next)))
+	{
+		if (Mode != RUN_ONE && UNEXPECTED(m_attn || m_sleeping))
 		{
 			if (!attention())
 			{
@@ -2048,6 +2061,8 @@ void cm33_core::run(int cycles)
 			m_npc = pc + 4;
 			KEEP_BRANCH;
 		}
+		if (Mode == RUN_BLOCK)
+			next = m_npc;
 		m_icount--;
 		m_ninstr++;
 
@@ -2058,7 +2073,11 @@ void cm33_core::run(int cycles)
 			m_it = (m_it & 7) ? (m_it & 0xe0) | ((m_it << 1) & 0x1f) : 0;
 			sflag = 1;
 			if (!cond(c))
+			{
+				if (Mode == RUN_ONE)
+					return;
 				continue;
+			}
 		}
 		m_r[15] = pc + 4;
 
@@ -2383,5 +2402,9 @@ void cm33_core::run(int cycles)
 
 		default: undefined(raw); break;
 		}
+		if (Mode == RUN_ONE)
+			return;
 	}
 }
+
+template void cm33_core::interpret<cm33_core::RUN_ONE>();

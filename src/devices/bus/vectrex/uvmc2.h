@@ -15,6 +15,7 @@
 
 #include "slot.h"
 #include "cm33.h"
+#include "cm33drc.h"
 
 #include "imagedev/harddriv.h"
 #include "sound/dac.h"
@@ -126,7 +127,9 @@ private:
 	void sd_command();
 
 	vectrex_uvmc2_device *m_cart;
-	std::unique_ptr<cm33_core> m_core[2];
+	std::unique_ptr<cm33_drc> m_drc;            // (owns the cores if it is in use)
+	std::unique_ptr<cm33_core> m_own_core[2];
+	cm33_core *m_core[2];
 	cm33_core *m_active;
 	int m_icount;
 

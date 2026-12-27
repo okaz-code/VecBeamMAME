@@ -45,6 +45,7 @@
 
 #include <bit>
 
+#include "emuopts.h"
 #include "multibyte.h"
 #include "speaker.h"
 
@@ -109,7 +110,7 @@ bool vectrex_uvmc2_device::is_um2(const uint8_t *data, uint64_t size)
 uvmc2_rp2350_device::uvmc2_rp2350_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock) :
 	device_t(mconfig, UVMC2_RP2350, tag, owner, clock),
 	device_execute_interface(mconfig, *this),
-	m_cart(nullptr), m_active(nullptr), m_icount(0),
+	m_cart(nullptr), m_core{ nullptr, nullptr }, m_active(nullptr), m_icount(0),
 	m_reboot_pending(false), m_pb6(1), m_irq_n(1)
 {
 }
@@ -119,7 +120,19 @@ void uvmc2_rp2350_device::device_start()
 	m_sram = make_unique_clear<uint8_t []>(SRAM_SIZE + 8);
 	m_psram = make_unique_clear<uint8_t []>(PSRAM_SIZE + 8);
 	for (int i = 0; i < 2; i++)
-		m_core[i] = std::make_unique<cm33_core>(*this, i);
+	{
+		if (machine().options().drc())
+		{
+			if (!m_drc)
+				m_drc = std::make_unique<cm33_drc>(*this);
+			m_core[i] = &m_drc->create_core(*this);
+		}
+		else
+		{
+			m_own_core[i] = std::make_unique<cm33_core>(*this, i);
+			m_core[i] = m_own_core[i].get();
+		}
+	}
 	m_nwrites = m_nreads = 0;
 	set_icountptr(m_icount);
 
@@ -135,6 +148,8 @@ void uvmc2_rp2350_device::device_post_load()
 
 void uvmc2_rp2350_device::device_stop()
 {
+	if (m_drc)
+		logerror("%u blocks translated, code cache started %u times\n", m_drc->blocks(), m_drc->flushes());
 	if (m_core[0])
 		logerror("%u + %u instructions, %u bus writes, %u bus reads\n", m_core[0]->instructions(), m_core[1]->instructions(), m_nwrites, m_nreads);
 }
@@ -266,9 +281,9 @@ void uvmc2_rp2350_device::execute_run()
 		int const cycles = c / HALVES_PER_SEC;
 		m_clk_frac = c % HALVES_PER_SEC;
 
-		m_active = m_core[0].get();
+		m_active = m_core[0];
 		m_core[0]->run(cycles);
-		m_active = m_core[1].get();
+		m_active = m_core[1];
 		m_core[1]->run(cycles);
 
 		if (m_dma_busy)

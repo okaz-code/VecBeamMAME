@@ -23,6 +23,16 @@
 
 class cm33_core;
 
+// runs translated code instead of interpreting it (cm33drc.cpp)
+class cm33_jit
+{
+public:
+	enum result { LEFT, TAIL, NONE };          // left after an instruction; too little time for the next ones; no code
+
+	virtual ~cm33_jit() { }
+	virtual result execute(cm33_core &core) = 0;
+};
+
 // what the cores share, and what the chip around them has to provide
 class cm33_host
 {
@@ -47,6 +57,8 @@ public:
 
 class cm33_core
 {
+	friend class cm33_drc;
+
 public:
 	cm33_core(cm33_host &host, int id);
 
@@ -54,6 +66,7 @@ public:
 	void start(uint32_t vtor, uint32_t sp, uint32_t entry);
 	void stop() { m_running = false; }
 	bool running() const { return m_running; }
+	void set_jit(cm33_jit *jit) { m_jit = jit; }
 
 	// run `cycles` more clock cycles (what one slice overruns the next one gives back)
 	void run(int cycles);
@@ -74,6 +87,31 @@ public:
 	void write(uint32_t addr, uint32_t data, int size);
 
 private:
+	enum : uint8_t { LSL = 0, LSR, ASR, ROR, RRX };
+
+	enum : uint8_t
+	{
+		OP_UNDEF = 0, OP_NOP, OP_DSP, OP_FP, OP_COPROC,
+#define DP(n) OP_##n##_I, OP_##n##_R, OP_##n##_S
+		DP(AND), DP(BIC), DP(ORR), DP(ORN), DP(EOR), DP(ADD), DP(ADC), DP(SBC), DP(SUB), DP(RSB),
+		DP(MOV), DP(MVN), DP(TST), DP(TEQ), DP(CMP), DP(CMN),
+#undef DP
+		OP_SHIFT, OP_MUL, OP_MLA, OP_MLS, OP_MOVT, OP_ADDPC, OP_MOVPC,
+		OP_BX, OP_BLX, OP_B, OP_BCC, OP_BL, OP_CBZ, OP_CBNZ, OP_TBB, OP_TBH, OP_IT,
+		OP_SXTB, OP_SXTH, OP_UXTB, OP_UXTH, OP_REV, OP_REV16, OP_REVSH, OP_RBIT, OP_CLZ,
+		OP_UBFX, OP_SBFX, OP_BFI, OP_PKH, OP_SSAT, OP_USAT,
+		OP_SMULL, OP_UMULL, OP_SMLAL, OP_UMLAL, OP_UMAAL, OP_SDIV, OP_UDIV,
+		// loads and stores: _I = [rn, #imm], _R = [rn, rm, lsl #ra], _W = with writeback (sh bit 0: pre-indexed)
+#define LS(n) OP_##n##_I, OP_##n##_R, OP_##n##_W
+		LS(LDR), LS(LDRH), LS(LDRB), LS(LDRSH), LS(LDRSB), LS(STR), LS(STRH), LS(STRB),
+#undef LS
+		OP_LDRLIT, OP_LDM, OP_STM, OP_LDRD, OP_STRD,
+		OP_LDREX, OP_STREX, OP_CLREX, OP_LDA, OP_STL, OP_TT,
+		OP_SVC, OP_BKPT, OP_CPS, OP_MRS, OP_MSR, OP_WFI, OP_WFE, OP_SEV,
+		OP_VLDR, OP_VSTR, OP_VLDM, OP_VSTM, OP_VMUL, OP_VADD, OP_VSUB, OP_VMLA, OP_VMLS, OP_VFMA, OP_VFMS, OP_VDIV,
+		OP_VMOV, OP_VABS, OP_VNEG, OP_VSQRT, OP_VMOVI, OP_VCMP, OP_VCMPZ, OP_VMOV_SR, OP_VMOV_RS, OP_VMRS_APSR
+	};
+
 	struct dec
 	{
 		uint32_t pc, raw, imm;
@@ -87,6 +125,10 @@ private:
 	void slow_write(uint32_t addr, uint32_t data, int size);
 	uint32_t scs_read(uint32_t addr, int size);
 	void scs_write(uint32_t addr, uint32_t data, int size);
+
+	enum { RUN_ALL, RUN_BLOCK, RUN_ONE };       // to the end of the slice; or of straight-line code; one instruction
+	template <int Mode> void interpret();
+	void run_jit();
 
 	void decode(dec &d, uint32_t pc, uint32_t raw);
 	void decode16(dec &d, uint32_t pc, uint16_t op);
@@ -122,6 +164,7 @@ private:
 	uint32_t shift(uint32_t v, int type, int n, uint32_t &carry) const;
 
 	cm33_host &m_host;
+	cm33_jit *m_jit;
 	uint8_t *m_sram;
 	uint8_t *m_psram;
 	const int m_id;
@@ -160,7 +203,8 @@ private:
 	uint32_t m_poll_addr, m_poll_pc, m_poll_val;
 	int m_poll_count, m_poll_icount;
 	uint32_t m_loop_pc, m_loop_r[15], m_loop_flags[4], m_stores, m_loop_stores;
-	bool m_loop_valid, m_loop_whole, m_lc_ok;
+	uint32_t m_loop_valid, m_loop_whole;
+	bool m_lc_ok;
 	int m_loop_icount, m_loop_len, m_loop_cost, m_lc_reg, m_lc_step;
 	uint32_t m_lc_pc, m_lc_target;
 
