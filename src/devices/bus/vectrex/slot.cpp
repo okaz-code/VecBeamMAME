@@ -181,8 +181,9 @@ std::pair<std::error_condition, std::string> vectrex_cart_slot_device::call_load
 		else
 			memcpy(ROM, get_software_region("rom"), size);
 
-		// Verify the file is accepted by the Vectrex bios
-		if (memcmp(ROM, "g GCE", 5))
+		// Verify the file is accepted by the Vectrex bios. A software list entry is a known dump, so it needs no
+		// such check: minestrm has no header, and the BIOS then starts the copy of the game it has built in.
+		if (!loaded_through_softlist() && memcmp(ROM, "g GCE", 5))
 			return std::make_pair(image_error::INVALIDIMAGE, "Invalid Vectrex ROM");
 
 		// determine type
