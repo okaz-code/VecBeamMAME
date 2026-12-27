@@ -28,6 +28,12 @@ namespace {
 
 constexpr uint32_t CACHE_SIZE = 1 << 18;
 
+#if defined(__GNUC__)
+#define KEEP_BRANCH asm volatile ("")
+#else
+#define KEEP_BRANCH do { } while (0)
+#endif
+
 enum : uint8_t { LSL = 0, LSR, ASR, ROR, RRX };
 
 enum : uint8_t
@@ -169,6 +175,10 @@ void cm33_core::reset(uint32_t vtor)
 	m_lc_pc = m_lc_target = 0;
 	memset(m_loop_r, 0, sizeof(m_loop_r));
 	memset(m_loop_flags, 0, sizeof(m_loop_flags));
+	std::fill(std::begin(m_waits), std::end(m_waits), wait_info());
+	m_wait_pc = m_wait_stores = 0;
+	m_wait_cycles = m_wait_instr = 0;
+	m_wait_known = false;
 }
 
 void cm33_core::start(uint32_t vtor, uint32_t sp, uint32_t entry)
@@ -648,6 +658,8 @@ void cm33_core::branch_exchange(uint32_t addr)
 // step a counter (a wait with a time-out), run the counter through the rest of the slice at once.
 void cm33_core::idle_loop(uint32_t target)
 {
+	if (m_pc - target > 512 || wait_loop(target))
+		return;
 	if (m_pc - target > 64)
 		return;
 	// what the round read is only current if all of it ran in this slice
@@ -708,6 +720,179 @@ void cm33_core::idle_loop(uint32_t target)
 	m_loop_flags[1] = m_fz;
 	m_loop_flags[2] = m_fc;
 	m_loop_flags[3] = m_fv;
+}
+
+// The common case of the above, found by reading the code: a loop that only loads from SRAM, computes with what it
+// loaded and steps at most one counter that nothing in it looks at. As long as the loads return the same values, every
+// round is the same as the last, so whole rounds can be skipped without a trial. The rest of a round at the end of
+// the slice is still executed, which keeps the timing exact.
+bool cm33_core::wait_loop(uint32_t target)
+{
+	wait_info &w = m_waits[(m_pc >> 1) & 15];
+	if (UNEXPECTED(w.pc != m_pc || w.target != target))
+	{
+		m_w = wait_info();
+		if (target - m_fbase < m_fsize && m_pc - m_fbase < m_fsize)
+			m_w.ok = find_wait(target, target, 0, 0, 0);
+		m_w.pc = m_pc;
+		m_w.target = target;
+		w = m_w;
+		m_wait_pc = 0;
+	}
+	if (!w.ok)
+		return false;
+
+	// was the last thing that ran exactly one round of it?
+	uint64_t const now = cycles();
+	bool const whole = std::exchange(m_loop_whole, true);
+	bool const again = m_wait_pc == m_pc && m_wait_stores == m_stores &&
+			now - m_wait_cycles == uint64_t(w.cost) && m_ninstr - m_wait_instr == uint64_t(w.len);
+	if (!again)
+		m_wait_known = false;
+	m_wait_pc = m_pc;
+	m_wait_stores = m_stores;
+	if (again)
+	{
+		uint64_t val[4] = { 0, 0, 0, 0 };
+		bool same = m_wait_known;
+		for (int i = 0; i < w.loads; i++)
+		{
+			uint32_t const off = ((w.base[i] == 15) ? 0 : m_r[w.base[i]]) + w.offs[i] - cm33_host::SRAM_BASE;
+			if (off > cm33_host::SRAM_SIZE - 8)
+			{
+				m_loop_whole = whole;
+				return m_wait_known = false;
+			}
+			memcpy(&val[i], m_sram + off, 8);       // (as much as any load takes, or more)
+			same = same && val[i] == m_wait_val[i];
+		}
+		// Values the loop is known to go on with, or those the last round has just gone on with
+		if (same || whole)
+		{
+			memcpy(m_wait_val, val, sizeof(val));
+			m_wait_known = true;
+			int const k = (m_icount - 1) / w.cost;
+			if (m_icount > 0 && k > 0)
+			{
+				m_icount -= k * w.cost;
+				m_ninstr += k * w.len;
+				if (w.counter >= 0)
+				{
+					m_r[w.counter] += uint32_t(k * w.step);
+					if (w.flags)
+					{
+						uint32_t const v = m_r[w.counter] - w.step;
+						if (w.step > 0) add_flags(v, w.step, 0); else add_flags(v, ~uint32_t(-w.step), 1);
+					}
+				}
+			}
+		}
+		else
+			m_wait_known = false;
+	}
+	m_wait_cycles = cycles();
+	m_wait_instr = m_ninstr;
+	return true;
+}
+
+// follow the code from pc until it closes the loop: written = registers set so far, early = read before they were
+bool cm33_core::find_wait(uint32_t pc, uint32_t target, uint32_t written, uint32_t early, int depth)
+{
+	for ( ; depth < 16; depth++)
+	{
+		if (pc - m_fbase >= m_fsize)
+			return false;
+		uint32_t raw;
+		memcpy(&raw, m_fptr + (pc - m_fbase), 4);
+		dec d;
+		decode(d, pc, raw);
+		m_w.len++;
+		m_w.cost++;
+		uint32_t in = 0, out = 0;
+		bool flags = d.s != 0, logic = false;
+		switch (d.op)
+		{
+		case OP_ADD_I: case OP_SUB_I:
+			if (d.rd == d.rn && !BIT(written, d.rd) && !BIT(early, d.rd) && m_w.counter < 0 && d.imm - 1 < 0xffff)
+			{
+				// either the counter or something set again in every round; the latter is not worth telling apart
+				m_w.counter = d.rd;
+				m_w.step = (d.op == OP_ADD_I) ? int32_t(d.imm) : -int32_t(d.imm);
+				m_w.flags = m_w.flags || flags;
+				pc += d.len;
+				continue;
+			}
+			in = 1 << d.rn; out = 1 << d.rd;
+			break;
+		case OP_AND_I: case OP_UBFX:
+			in = 1 << d.rn; out = 1 << d.rd; logic = true;
+			break;
+		case OP_ADD_R: case OP_SUB_R:
+			in = 1 << d.rn | 1 << d.rm; out = 1 << d.rd;
+			break;
+		case OP_AND_R:
+			in = 1 << d.rn | 1 << d.rm; out = 1 << d.rd; logic = true;
+			break;
+		case OP_MOV_S:
+			if (d.sh == RRX)
+				return false;
+			[[fallthrough]];
+		case OP_MOV_R:
+			in = 1 << d.rm; out = 1 << d.rd; logic = true;
+			break;
+		case OP_MOV_I: out = 1 << d.rd; logic = true; break;
+		case OP_TST_I: in = 1 << d.rn; flags = logic = true; break;
+		case OP_TST_R: in = 1 << d.rn | 1 << d.rm; flags = logic = true; break;
+		case OP_CMP_I: case OP_CMN_I: in = 1 << d.rn; flags = true; break;
+		case OP_CMP_R: in = 1 << d.rn | 1 << d.rm; flags = true; break;
+		case OP_LDR_I: case OP_LDRH_I: case OP_LDRB_I: case OP_LDRLIT:
+			if (m_w.loads >= 4 || (d.op != OP_LDRLIT && (d.rn == 15 || (d.rn < 15 && BIT(written, d.rn)))))
+				return false;
+			m_w.base[m_w.loads] = (d.op == OP_LDRLIT || d.rn > 15) ? 15 : d.rn;
+			m_w.offs[m_w.loads++] = d.imm;
+			if (m_w.base[m_w.loads - 1] != 15) in = 1 << d.rn;
+			out = 1 << d.rd;
+			m_w.cost++;
+			break;
+		case OP_NOP: break;
+		case OP_B:
+		case OP_BCC:
+			// not if the counter decides, or flags of the round before (logic leaves C and V alone)
+			if (d.op == OP_BCC && (m_w.flags || !BIT(written, 16) || ((d.ra & ~5) && !BIT(written, 17))))
+				return false;
+			if (pc == m_pc)
+			{
+				m_w.cost++;
+				return d.imm == target && (m_w.counter < 0 || !BIT(early | written, m_w.counter)) && !(early & written);
+			}
+			if (d.op == OP_BCC)
+			{
+				// one of the two ways may be the loop
+				wait_info const keep = m_w;
+				if (find_wait(pc + d.len, target, written, early, depth + 1))
+					return true;
+				m_w = keep;
+			}
+			m_w.cost++;
+			pc = d.imm;
+			continue;
+		default:
+			return false;
+		}
+		if ((in | out) & 0xffff8000)
+			return false;
+		early |= in & ~written;
+		written |= out;
+		if (flags)
+		{
+			if (logic && m_w.flags)
+				return false;
+			written |= logic ? 1 << 16 : 3 << 16;
+			m_w.flags = false;
+		}
+		pc += d.len;
+	}
+	return false;
 }
 
 // Whether the loop from target to here uses a register for nothing but counting: stepped by a constant, compared
@@ -1851,7 +2036,18 @@ void cm33_core::run(int cycles)
 		if (UNEXPECTED(d.pc != pc || d.raw != raw))
 			decode(d, pc, raw);
 
-		m_npc = pc + d.len;
+		// A branch, not an addition: predicted, it lets the next fetch start before this one's length is known, which
+		// is worth more than half again the speed. The empty asm keeps compilers from turning it back into arithmetic.
+		if (d.len == 2)
+		{
+			m_npc = pc + 2;
+			KEEP_BRANCH;
+		}
+		else
+		{
+			m_npc = pc + 4;
+			KEEP_BRANCH;
+		}
 		m_icount--;
 		m_ninstr++;
 

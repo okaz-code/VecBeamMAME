@@ -114,6 +114,8 @@ private:
 	void branch_exchange(uint32_t addr);
 	void idle_loop(uint32_t target);
 	bool loop_counts(uint32_t target, int r);
+	bool wait_loop(uint32_t target);
+	bool find_wait(uint32_t pc, uint32_t target, uint32_t written, uint32_t early, int depth);
 	void update_systick();
 
 	uint32_t add_flags(uint32_t a, uint32_t b, uint32_t c);
@@ -161,6 +163,20 @@ private:
 	bool m_loop_valid, m_loop_whole, m_lc_ok;
 	int m_loop_icount, m_loop_len, m_loop_cost, m_lc_reg, m_lc_step;
 	uint32_t m_lc_pc, m_lc_target;
+
+	// a loop found to do nothing but load, compare and count
+	struct wait_info
+	{
+		uint32_t pc = 0, target = 0;            // the branch that closes it, and where it goes
+		bool ok = false, flags = false;         // flags: the round ends with those of the counter
+		int len = 0, cost = 0, loads = 0;
+		int counter = -1, step = 0;
+		uint8_t base[4]; uint32_t offs[4];      // the loads (base 15: an absolute address)
+	};
+	wait_info m_waits[16], m_w;
+	uint32_t m_wait_pc, m_wait_stores;
+	uint64_t m_wait_val[4], m_wait_cycles, m_wait_instr;
+	bool m_wait_known;
 };
 
 #endif // MAME_BUS_VECTREX_CM33_H
