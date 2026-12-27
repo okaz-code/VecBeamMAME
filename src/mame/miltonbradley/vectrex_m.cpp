@@ -41,6 +41,10 @@ static const double unknown_game_angles[3] = {0,0.16666666, 0.33333333};
 
 TIMER_CALLBACK_MEMBER(vectrex_base_state::update_analog)
 {
+	// such a cartridge may also park on a DAC write; do not cut the stroke at every one of them
+	if (m_fast_bus && m_analog[param & 0xff] == int8_t((param & 0x100) ? param >> 9 : m_via_out[PORTA]))
+		return;
+
 	update_vector();
 	if (param & 0x100)
 		m_analog[param & 0xff] = param >> 9;
@@ -468,6 +472,8 @@ void vectrex_state::machine_start()
 		if (m_cart->get_type() == VECTREX_VB)
 			// Vectorblade-style flash: the cart decodes $0000-$BFFF (48KiB per bank), reads and flash commands
 			m_maincpu->space(AS_PROGRAM).install_readwrite_handler(0x0000, 0xbfff, read8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::read_rom)), write8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::write_ram)));
+		else if (m_cart->get_type() == VECTREX_UVMC2)
+			; // no ROM on the bus: the cartridge halts the CPU and masters the bus itself
 		else if (m_cart->get_type() == VECTREX_SRAM)
 			m_maincpu->space(AS_PROGRAM).install_readwrite_handler(0x0000, 0x7fff, read8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::read_rom)), write8sm_delegate(*m_cart, FUNC(vectrex_cart_slot_device::write_ram)));
 		else

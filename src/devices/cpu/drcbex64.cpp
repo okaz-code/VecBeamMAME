@@ -1187,12 +1187,17 @@ drcbe_x64::drcbe_x64(drcuml_state &drcuml, device_t &device, drc_cache &cache, u
 	a.cmovne(gpd(REG_PARAM1), gpd(REG_PARAM3));
 	a.mov(MABS(&m_near.nominalfmod), gpb_lo(REG_PARAM1));
 
-	a.call(gpq(REG_PARAM2));
+	// Generated code leaves by jumping to the exit point. Get there with a jump, too: an unmatched call
+	// would make the processor mispredict this function's return and those of all its callers.
+	Label const exit_point = a.new_named_label("exit_point");
+	a.lea(rax, ptr(exit_point));
+	a.push(rax);
+	a.jmp(gpq(REG_PARAM2));
 
 	// generate an exit point
 	Label const norestore = a.new_label();
 	m_exit = dst + a.offset();
-	a.bind(a.new_named_label("exit_point"));
+	a.bind(exit_point);
 	a.movzx(gpd(REG_PARAM1), MABS(&m_state.fmod, 1));
 	a.cmp(gpb_lo(REG_PARAM1), MABS(&m_near.nominalfmod));
 	a.short_().je(norestore);

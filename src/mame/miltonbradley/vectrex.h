@@ -68,6 +68,16 @@ protected:
 	void via_w(offs_t offset, uint8_t data);
 	virtual void driver_start() override;
 	virtual void video_start() override ATTR_COLD;
+	void start_refresh(const attotime &period);
+	void find_frame_start(offs_t offset);
+	bool m_fast_bus = false;    // a cartridge masters the bus, with one VIA write per E cycle
+	int m_ca2 = 1;              // /ZERO
+	bool m_zero_held = false;   // the integrators are held at the centre (followed with m_fast_bus only)
+	bool m_frame_by_t2 = false;     // ... and paces its frames with VIA T2 after all
+	bool m_frame_by_ddrb = false;   // ... or sets the VIA up again at the start of each frame
+	attotime m_frame_start;         // last frame start found by find_frame_start()
+	attotime m_ddrb_write;
+	attotime m_bus_write;
 	uint32_t screen_update(screen_device &screen, bitmap_rgb32 &bitmap, const rectangle &cliprect);
 	TIMER_CALLBACK_MEMBER(imager_change_color);
 	TIMER_CALLBACK_MEMBER(update_level);
@@ -107,7 +117,7 @@ protected:
 	void flush_stroke();                                   // emit the buffered RAMP-ON stroke
 	float apply_dwell_limit(int x, int y, float energy);   // cap same-location additive pile-up
 
-	unsigned char m_via_out[2];
+	unsigned char m_via_out[2]{};
 
 	required_device<mc6809_device> m_maincpu;
 	optional_device<vectrex_cart_slot_device> m_cart;

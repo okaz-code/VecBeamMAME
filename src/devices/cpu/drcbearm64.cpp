@@ -1660,11 +1660,15 @@ drcbe_arm64::drcbe_arm64(drcuml_state &drcuml, device_t &device, drc_cache &cach
 
 	a.emit_args_assignment(frame, args);
 
-	a.blr(REG_PARAM1);
+	// Generated code leaves by jumping to the exit point. Get there with a jump, too: an unmatched call
+	// would make the processor mispredict this function's return and those of all its callers.
+	Label const exit_point = a.new_named_label("exit_point");
+	a.adr(a64::x30, exit_point);
+	a.br(REG_PARAM1);
 
 	// generate exit point
 	m_exit = dst + a.offset();
-	a.bind(a.new_named_label("exit_point"));
+	a.bind(exit_point);
 
 	Label const skip = a.new_label();
 	emit_ldrb_mem(a, SCRATCH_REG1, &m_near.fmod_changed);

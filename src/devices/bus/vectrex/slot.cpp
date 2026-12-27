@@ -9,6 +9,7 @@
 
 #include "emu.h"
 #include "slot.h"
+#include "uvmc2.h"
 
 #include "multibyte.h"
 
@@ -45,7 +46,8 @@ DEFINE_DEVICE_TYPE(VECTREX_CART_SLOT, vectrex_cart_slot_device, "vectrex_cart_sl
 device_vectrex_cart_interface::device_vectrex_cart_interface(const machine_config &mconfig, device_t &device) :
 	device_interface(device, "vectrexcart"),
 	m_rom(nullptr),
-	m_rom_size(0)
+	m_rom_size(0),
+	m_slot(dynamic_cast<vectrex_cart_slot_device *>(device.owner()))
 {
 }
 
@@ -85,7 +87,9 @@ vectrex_cart_slot_device::vectrex_cart_slot_device(const machine_config &mconfig
 	device_single_card_slot_interface<device_vectrex_cart_interface>(mconfig, *this),
 	m_type(VECTREX_STD),
 	m_vec3d(VEC3D_NONE),
-	m_cart(nullptr)
+	m_cart(nullptr),
+	m_bus(*this, finder_base::DUMMY_TAG, -1),
+	m_halt_cb(*this)
 {
 }
 
@@ -124,7 +128,8 @@ static const vectrex_slot slot_list[] =
 	{ VECTREX_STD,    "vec_rom" },
 	{ VECTREX_64K,    "vec_rom64k" },
 	{ VECTREX_SRAM,   "vec_sram" },
-	{ VECTREX_VB,     "vec_vb" }
+	{ VECTREX_VB,     "vec_vb" },
+	{ VECTREX_UVMC2,  "vec_uvmc2" }
 };
 
 #if 0
@@ -160,6 +165,27 @@ std::pair<std::error_condition, std::string> vectrex_cart_slot_device::call_load
 	if (m_cart)
 	{
 		uint32_t const size = !loaded_through_softlist() ? length() : get_software_region_length("rom");
+
+		// UVMC2 images carry a header of their own, and nothing the BIOS would look at
+		if (filename() && !loaded_through_softlist() && size > vectrex_uvmc2_device::HEADER_SIZE)
+		{
+			uint8_t magic[16];
+			fread(magic, sizeof(magic));
+			fseek(0, SEEK_SET);
+			if (vectrex_uvmc2_device::is_um2(magic, size))
+			{
+				if (size > vectrex_uvmc2_device::MAX_SIZE)
+					return std::make_pair(image_error::INVALIDLENGTH, "UVMC2 image does not fit the RP2350's SRAM");
+				if (!dynamic_cast<vectrex_uvmc2_device *>(m_cart))
+					return std::make_pair(image_error::INVALIDIMAGE, "Cartridge type does not match the image");
+				m_cart->rom_alloc(vectrex_uvmc2_device::MAX_SIZE);
+				std::fill_n(m_cart->get_rom_base(), m_cart->get_rom_size(), 0);
+				fread(m_cart->get_rom_base(), size);
+				m_type = VECTREX_UVMC2;
+				m_vec3d = VEC3D_NONE;
+				return std::make_pair(std::error_condition(), std::string());
+			}
+		}
 
 		if (size > VB_FLASH_SIZE)
 			return std::make_pair(image_error::INVALIDLENGTH, "Unsupported cartridge size (must be no larger than 64K, or 256K for Vectorblade-style flash carts)");
@@ -263,6 +289,9 @@ std::string vectrex_cart_slot_device::get_default_card_software(get_default_card
 		hook.image_file()->length(size);
 		std::vector<uint8_t> rom(size);
 		read(*hook.image_file(), &rom[0], size);
+
+		if (vectrex_uvmc2_device::is_um2(rom.data(), size))
+			return std::string(vectrex_get_slot(VECTREX_UVMC2));
 
 		int type = VECTREX_STD;
 		if (!memcmp(&rom[0x06], "SRAM", 4)) // FIXME: bounds check!
