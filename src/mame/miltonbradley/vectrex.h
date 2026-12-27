@@ -117,7 +117,7 @@ protected:
 	void flush_stroke();                                   // emit the buffered RAMP-ON stroke
 	float apply_dwell_limit(int x, int y, float energy);   // cap same-location additive pile-up
 
-	unsigned char m_via_out[2];
+	unsigned char m_via_out[2]{};
 
 	required_device<mc6809_device> m_maincpu;
 	optional_device<vectrex_cart_slot_device> m_cart;
