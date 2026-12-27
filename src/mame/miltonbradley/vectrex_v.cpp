@@ -88,9 +88,48 @@ uint8_t vectrex_base_state::via_r(offs_t offset)
 	return m_via6522_0->read(offset);
 }
 
+// Where a bus-mastering cartridge that never writes T2 starts a frame. The UVMC2 SDK programs the VIA again at the
+// start of every beam list, DDRB included; other programs go quiet after a list until the next one is due.
+void vectrex_base_state::find_frame_start(offs_t offset)
+{
+	if (offset == 3)
+		return;             // DDRA = $FF is what the SDK's bus engine repeats while it has nothing to send
+
+	const attotime now = machine().time();
+	const attotime quiet = now - m_bus_write;
+	m_bus_write = now;
+
+	bool start;
+	if (offset == 2)
+	{
+		// a DDRB write that repeats at a frame-like interval, not one at start-up
+		const attotime since = now - m_ddrb_write;
+		m_ddrb_write = now;
+		m_frame_by_ddrb = since >= attotime::from_msec(5) && since <= attotime::from_msec(100);
+		start = m_frame_by_ddrb;
+	}
+	else
+	{
+		if (m_frame_by_ddrb && now - m_ddrb_write > attotime::from_msec(200))
+			m_frame_by_ddrb = false;
+		start = !m_frame_by_ddrb && quiet >= attotime::from_msec(2);
+	}
+	if (!start)
+		return;
+
+	attotime period = now - m_frame_start;
+	m_frame_start = now;
+	if (period < attotime::from_msec(5) || period > attotime::from_msec(100))
+		period = attotime::from_msec(20);
+	m_refresh->adjust(attotime::zero, 1, period);
+}
+
 void vectrex_base_state::via_w(offs_t offset, uint8_t data)
 {
 	attotime period;
+
+	if (m_fast_bus && !m_frame_by_t2)
+		find_frame_start(offset);
 
 	switch (offset)
 	{
@@ -100,6 +139,7 @@ void vectrex_base_state::via_w(offs_t offset, uint8_t data)
 
 	case 9:
 		m_via_timer2 = (m_via_timer2 & 0x00ff) | (data << 8);
+		m_frame_by_t2 = true;
 
 		period = m_maincpu->cycles_to_attotime(m_via_timer2);
 
@@ -152,6 +192,12 @@ TIMER_CALLBACK_MEMBER(vectrex_base_state::refresh)
 	// refresh() stops, and then at the last pass rate.
 	// Periods outside 5..50 ms are T2 in use as a delay rather than a frame, and are not followed.
 	const attotime period = m_refresh->period();
+
+	// Called at a frame start that was found, not timed: the next one will be found too. Only step in if it is
+	// very late, so that a frame that runs a little longer than the last is not cut in two.
+	if (param)
+		m_refresh->adjust(period * 2, 0, period);
+
 	const bool follow = m_screen_follow_allowed && m_io_scrsync.read_safe(0)
 			&& period >= attotime::from_msec(5) && period <= attotime::from_msec(50);
 	if (follow)
@@ -632,9 +678,23 @@ void vectrex_base_state::video_start()
 	m_lightpen_down = 0;
 }
 
+void vectrex_base_state::start_refresh(const attotime &period)
+{
+	m_refresh->adjust(period, 0, period);
+}
+
 void vectrex_state::video_start()
 {
 	vectrex_base_state::video_start();
+
+	// A cartridge that masters the bus may time its frames with a timer of its own and never touch VIA T2,
+	// which would leave the screen black. Start at the usual 50 Hz, until find_frame_start() finds the frames
+	// or a T2 write takes over.
+	if (m_cart->exists() && m_cart->get_type() == VECTREX_UVMC2)
+	{
+		start_refresh(attotime::from_msec(20));
+		m_fast_bus = true;
+	}
 
 	m_imager_freq = 1;
 
@@ -668,6 +728,11 @@ void vectrex_state::video_start()
 
 void vectrex_base_state::multiplexer(int mux)
 {
+	// UVMC2 programs use the zero reference for one thing: to cancel the drift of the console they run on, with a
+	// value from its calibration (or somebody else's: 3 in one game, 35 in the next). There is no drift here.
+	if (m_fast_bus && mux == A_ZR)
+		return;
+
 	// MUX-routed channels (A_X / A_Z / A_ZR / A_AUDIO) settle at ANALOG_DELAY. The glyph-slant skew is
 	// applied to the directly-driven Y axis in via_pa_w (see X_SKEW_NS_PER_STEP), not here.
 	machine().scheduler().timer_set(attotime::from_nsec(ANALOG_DELAY), timer_expired_delegate(FUNC(vectrex_base_state::update_analog), this), m_via_out[PORTA] << 9 | 0x100 | mux);
@@ -768,8 +833,13 @@ void vectrex_base_state::via_pa_w(uint8_t data)
 	// settles earlier). The screen is portrait (rotated left 90deg) so the italic shear reads along Y.
 	// XSKEW adjuster * step ns subtracted from ANALOG_DELAY; 0 = stock upright. (Y is applied here, not
 	// via multiplexer(), so the skew must live here.)
-	const int skew = int(m_io_xskew.read_safe(0)) * X_SKEW_NS_PER_STEP;
-	machine().scheduler().timer_set(attotime::from_nsec(ANALOG_DELAY - skew), timer_expired_delegate(FUNC(vectrex_base_state::update_analog), this), A_Y);
+	// A bus-mastering cartridge writes the next stroke's value a cycle or two after the ramp ends, where the
+	// BIOS takes many: any lead would bend the end of every stroke.
+	const int skew = m_fast_bus ? 0 : int(m_io_xskew.read_safe(0)) * X_SKEW_NS_PER_STEP;
+	// Without a value, update_analog takes what port A holds when the delay is over. At a write every few cycles
+	// that is already a later one, which would reach the beam before the current stroke has ended.
+	const int value = m_fast_bus ? (data << 9 | 0x100) : 0;
+	machine().scheduler().timer_set(attotime::from_nsec(ANALOG_DELAY - skew), timer_expired_delegate(FUNC(vectrex_base_state::update_analog), this), value | A_Y);
 
 	if (!(m_via_out[PORTB] & 0x1))
 		multiplexer((m_via_out[PORTB] >> 1) & 0x3);

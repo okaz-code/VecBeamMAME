@@ -68,6 +68,14 @@ protected:
 	void via_w(offs_t offset, uint8_t data);
 	virtual void driver_start() override;
 	virtual void video_start() override ATTR_COLD;
+	void start_refresh(const attotime &period);
+	void find_frame_start(offs_t offset);
+	bool m_fast_bus = false;    // a cartridge masters the bus, with one VIA write per E cycle
+	bool m_frame_by_t2 = false;     // ... and paces its frames with VIA T2 after all
+	bool m_frame_by_ddrb = false;   // ... or sets the VIA up again at the start of each frame
+	attotime m_frame_start;         // last frame start found by find_frame_start()
+	attotime m_ddrb_write;
+	attotime m_bus_write;
 	uint32_t screen_update(screen_device &screen, bitmap_rgb32 &bitmap, const rectangle &cliprect);
 	TIMER_CALLBACK_MEMBER(imager_change_color);
 	TIMER_CALLBACK_MEMBER(update_level);

@@ -14,6 +14,7 @@ Bruce Tomlin (hardware info)
 #include "emu.h"
 #include "vectrex.h"
 
+#include "bus/vectrex/uvmc2.h"
 #include "cpu/m6809/m6809.h"
 #include "machine/6522via.h"
 #include "machine/nvram.h"
@@ -193,6 +194,7 @@ void vectrex_base_state::vectrex_cart(device_slot_interface &device)
 	device.option_add_internal("vec_rom64k", VECTREX_ROM_64K);
 	device.option_add_internal("vec_sram",   VECTREX_ROM_SRAM);
 	device.option_add_internal("vec_vb",     VECTREX_ROM_VB);
+	device.option_add_internal("vec_uvmc2",  VECTREX_UVMC2_CART);
 }
 
 void vectrex_base_state::vectrex_base(machine_config &config)
@@ -241,6 +243,8 @@ void vectrex_state::vectrex(machine_config &config)
 
 	vectrex_cart_slot_device &slot(VECTREX_CART_SLOT(config, "cartslot"));
 	vectrex_cart(slot);
+	slot.set_bus_space(m_maincpu, AS_PROGRAM);
+	slot.halt_callback().set_inputline(m_maincpu, INPUT_LINE_HALT);
 
 	/* software lists */
 	SOFTWARE_LIST(config, "cart_list").set_original("vectrex");

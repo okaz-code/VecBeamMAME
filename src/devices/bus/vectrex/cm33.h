@@ -1,0 +1,166 @@
+// license:BSD-3-Clause
+// copyright-holders:okaz
+/***************************************************************************
+
+    ARM Cortex-M33 interpreter (ARMv8-M Mainline: Thumb-2, DSP extension,
+    single precision FPU, M-profile exceptions, Secure state only)
+
+    A plain C++ class rather than a cpu_device: the RP2350 of the UVMC2
+    cartridge steps two of these in lockstep with its PIO blocks and with
+    the Vectrex bus, half an E period at a time, which is much finer than
+    the scheduler would want to switch between CPU devices.
+
+    Written from the ARMv8-M Architecture Reference Manual.
+
+***************************************************************************/
+#ifndef MAME_BUS_VECTREX_CM33_H
+#define MAME_BUS_VECTREX_CM33_H
+
+#pragma once
+
+#include <memory>
+#include <string>
+
+class cm33_core;
+
+// what the cores share, and what the chip around them has to provide
+class cm33_host
+{
+public:
+	virtual ~cm33_host() { }
+
+	virtual uint32_t cm33_io_read(cm33_core &core, uint32_t addr, int size) = 0;
+	virtual void cm33_io_write(cm33_core &core, uint32_t addr, uint32_t data, int size) = 0;
+	virtual void cm33_rom_call(cm33_core &core, uint32_t addr) = 0;     // execution reached the boot ROM
+	virtual void cm33_coproc_w(cm33_core &core, int cp, int op, int crn, int crm, uint32_t lo, uint32_t hi, bool dual) = 0;
+	virtual uint64_t cm33_coproc_r(cm33_core &core, int cp, int op, int crn, int crm, bool dual) = 0;
+	virtual void cm33_sev() = 0;
+	virtual void cm33_fault(cm33_core &core, const std::string &msg) = 0;
+
+	static constexpr uint32_t SRAM_BASE = 0x20000000;
+	static constexpr uint32_t SRAM_SIZE = 0x82000;
+	static constexpr uint32_t PSRAM_SIZE = 0x800000;
+
+	std::unique_ptr<uint8_t []> m_sram;     // SRAM_SIZE (+ slack for unaligned reads at the end)
+	std::unique_ptr<uint8_t []> m_psram;    // PSRAM_SIZE
+};
+
+class cm33_core
+{
+public:
+	cm33_core(cm33_host &host, int id);
+
+	void reset(uint32_t vtor);
+	void start(uint32_t vtor, uint32_t sp, uint32_t entry);
+	void stop() { m_running = false; }
+	bool running() const { return m_running; }
+
+	// run `cycles` more clock cycles (what one slice overruns the next one gives back)
+	void run(int cycles);
+
+	void set_irq_line(int irq, bool state);
+	void event() { m_event = true; m_attn = true; }
+
+	int id() const { return m_id; }
+	uint64_t cycles() const { return m_total - m_icount; }
+	uint32_t reg(int n) const { return m_r[n]; }
+	void set_reg(int n, uint32_t v) { m_r[n] = v; }
+	uint32_t pc() const { return m_pc; }
+	void rom_return() { m_npc = m_r[14] & ~1; }
+	void note_side_effect() { m_poll_addr = 0; m_loop_pc = 0; }
+	uint64_t instructions() const { return m_ninstr; }
+
+	uint32_t read(uint32_t addr, int size);
+	void write(uint32_t addr, uint32_t data, int size);
+
+private:
+	struct dec
+	{
+		uint32_t pc, raw, imm;
+		uint8_t op, len, s, sh;       // s: 1 = sets flags always, 2 = only outside an IT block; sh: shift type
+		uint8_t rd, rn, rm, ra;       // ra: shift amount, condition, accumulator...
+	};
+
+	template <int N> uint32_t rd(uint32_t addr);
+	template <int N> void wr(uint32_t addr, uint32_t data);
+	uint32_t slow_read(uint32_t addr, int size);
+	void slow_write(uint32_t addr, uint32_t data, int size);
+	uint32_t scs_read(uint32_t addr, int size);
+	void scs_write(uint32_t addr, uint32_t data, int size);
+
+	void decode(dec &d, uint32_t pc, uint32_t raw);
+	void decode16(dec &d, uint32_t pc, uint16_t op);
+	void decode32(dec &d, uint32_t pc, uint16_t h1, uint16_t h2);
+	void decode_fp(dec &d, uint16_t h1, uint16_t h2);
+	bool fetch_region(uint32_t pc);
+	void exec_dsp(uint32_t raw);
+	void exec_fp(uint32_t raw);
+	void exec_coproc(uint32_t raw);
+	void undefined(uint32_t raw);
+
+	bool cond(int c) const;
+	uint32_t xpsr() const;
+	void set_apsr(uint32_t v);
+	uint32_t mrs(int sysm);
+	void msr(int sysm, int mask, uint32_t v);
+
+	bool use_psp() const { return !m_ipsr && BIT(m_control, 1); }
+	int exec_priority() const;
+	int exc_priority(int n) const;
+	int pending_exception(int &prio) const;
+	bool attention();                           // false = nothing to run in this slice
+	void take_exception(int n);
+	void exception_return(uint32_t ret);
+	void branch_exchange(uint32_t addr);
+	void idle_loop(uint32_t target);
+	bool loop_counts(uint32_t target, int r);
+	void update_systick();
+
+	uint32_t add_flags(uint32_t a, uint32_t b, uint32_t c);
+	uint32_t shift(uint32_t v, int type, int n, uint32_t &carry) const;
+
+	cm33_host &m_host;
+	uint8_t *m_sram;
+	uint8_t *m_psram;
+	const int m_id;
+
+	uint32_t m_r[16];
+	uint32_t m_fn, m_fz, m_fc, m_fv;           // N = bit 31 of fn, Z = !fz, C = fc, V = bit 31 of fv
+	uint32_t m_q, m_ge;
+	uint32_t m_it;
+	uint32_t m_pc, m_npc;
+	int m_icount;
+	bool m_attn, m_running, m_sleeping, m_wfe, m_event;
+	union { float f; uint32_t u; int32_t i; } m_s[32];
+	uint32_t m_fpscr;
+
+	const uint8_t *m_fptr;
+	uint32_t m_fbase, m_fsize;
+	std::unique_ptr<dec []> m_cache;
+
+	uint32_t m_ipsr, m_primask, m_faultmask, m_basepri, m_control, m_other_sp, m_msplim, m_psplim;
+	uint32_t m_vtor, m_scr, m_ccr, m_shcsr, m_cpacr, m_fpccr;
+	uint8_t m_shpr[16];
+	uint8_t m_ipr[64];
+	uint64_t m_irq_enable, m_irq_pend, m_irq_active, m_irq_level;
+	uint32_t m_sys_pend, m_sys_active;          // exceptions 0-15
+	uint32_t m_syst_csr, m_syst_rvr, m_syst_cvr;
+	uint64_t m_syst_last;
+	uint32_t m_dwt_ctrl, m_dwt_base, m_demcr;
+
+	uint32_t m_ex_addr, m_ex_val;               // exclusive monitor: compare-and-swap on the value read
+	bool m_ex_valid;
+
+	uint64_t m_total;
+	uint64_t m_ninstr;
+
+	// polling and idle loops end the slice early
+	uint32_t m_poll_addr, m_poll_pc, m_poll_val;
+	int m_poll_count, m_poll_icount;
+	uint32_t m_loop_pc, m_loop_r[15], m_loop_flags[4], m_stores, m_loop_stores;
+	bool m_loop_valid, m_loop_whole, m_lc_ok;
+	int m_loop_icount, m_loop_len, m_loop_cost, m_lc_reg, m_lc_step;
+	uint32_t m_lc_pc, m_lc_target;
+};
+
+#endif // MAME_BUS_VECTREX_CM33_H
