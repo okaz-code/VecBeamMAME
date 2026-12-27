@@ -548,6 +548,7 @@ TIMER_CALLBACK_MEMBER(vectrex_base_state::zero_integrators)
 		const double zdx = double(m_x_int - zx), zdy = double(m_y_int - zy);
 		m_move_accum += std::sqrt(zdx * zdx + zdy * zdy);
 	}
+	m_zero_held = m_fast_bus && !m_ca2;
 	m_mid_in_run = false;   // zeroing breaks any connected lit-stroke run
 	m_cur_midchange = false;
 	(this->*vector_add_point_function)(m_x_int, m_y_int, m_beam_color, 0, -1.0f, attotime::never, attotime::never, 0);
@@ -580,8 +581,11 @@ void vectrex_base_state::update_vector()
 
 		const int vx = m_analog[A_X] + m_analog[A_ZR];   // beam velocity (integrator step / unit length)
 		const int vy = m_analog[A_Y] + m_analog[A_ZR];
-		m_x_int += length * vx;
-		m_y_int += length * vy;
+		if (!m_zero_held)
+		{
+			m_x_int += length * vx;
+			m_y_int += length * vy;
+		}
 
 		const int intensity = apply_brightness(2 * m_analog[A_Z] * m_blank);
 
@@ -848,8 +852,16 @@ void vectrex_base_state::via_pa_w(uint8_t data)
 
 void vectrex_base_state::via_ca2_w(int state)
 {
+	// While /ZERO is low the integrators stay at the centre whatever /RAMP does. The UVMC2 SDK relies on that: it
+	// ramps back and forth under a held /ZERO between frames, and the next frame starts without zeroing again.
+	m_ca2 = state;
 	if (state == 0)
 		m_zero_integrators_timer->adjust(attotime::from_nsec(ANALOG_DELAY));
+	else if (m_zero_held)
+	{
+		update_vector();        // a ramp that is still on counts from here
+		m_zero_held = false;
+	}
 }
 
 

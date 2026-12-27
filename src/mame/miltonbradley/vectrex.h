@@ -71,6 +71,8 @@ protected:
 	void start_refresh(const attotime &period);
 	void find_frame_start(offs_t offset);
 	bool m_fast_bus = false;    // a cartridge masters the bus, with one VIA write per E cycle
+	int m_ca2 = 1;              // /ZERO
+	bool m_zero_held = false;   // the integrators are held at the centre (followed with m_fast_bus only)
 	bool m_frame_by_t2 = false;     // ... and paces its frames with VIA T2 after all
 	bool m_frame_by_ddrb = false;   // ... or sets the VIA up again at the start of each frame
 	attotime m_frame_start;         // last frame start found by find_frame_start()
