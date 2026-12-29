@@ -46,6 +46,7 @@
 #include "rendfont.h"
 #include "rendlay.h"
 #include "rendutil.h"
+#include "softlist_dev.h"
 #include "uiinput.h"
 #include "layout/generic.h"
 
@@ -1015,9 +1016,13 @@ render_target::render_target(render_manager &manager, render_container *ui, T &&
 	// load the layout files
 	load_layout_files(std::forward<T>(layout), flags & RENDER_CREATE_SINGLE_FILE);
 	for (layout_file &file : m_filelist)
+	{
+		if (&file == m_first_shared_file)
+			m_first_shared_view = m_views.size();
 		for (layout_view &view : file.views())
 			if (!(m_flags & RENDER_CREATE_NO_ART) || !view.has_art())
 				m_views.emplace_back(view, view.default_visibility_mask());
+	}
 
 	// set the current view to the first one
 	set_view(0);
@@ -1368,7 +1373,9 @@ unsigned render_target::configured_view(const char *viewname, int targetindex, i
 		size_t const viewlen = strlen(viewname);
 		for (unsigned i = 0; m_views.size() > i; ++i)
 		{
-			if (!core_strnicmp(m_views[i].first.name().c_str(), viewname, viewlen))
+			// a prefix must not pick artwork made for other software
+			std::string const &name = m_views[i].first.name();
+			if (is_shared_view(i) ? !core_stricmp(name, viewname) : !core_strnicmp(name.c_str(), viewname, viewlen))
 				return i;
 		}
 	}
@@ -1953,12 +1960,18 @@ void render_target::load_additional_layout_files(const char *basename, bool have
 	}
 
 	const game_driver &system = m_manager.machine().system();
+	std::vector<software_layout> software_layouts;
+	std::vector<std::string> used_layouts;
 
 	// Skip if override_artwork has found artwork
 	if (!m_external_artwork)
 	{
+		// artwork for the software in use comes before artwork for the system
+		software_layouts = read_software_layouts(m_manager.machine().options().art_path(), basename);
+		if (load_software_layout_file(basename, software_layouts, used_layouts))
+			m_external_artwork = true;
 		// try to load a file based on the driver name
-		if (!load_layout_file(basename, system.name))
+		else if (!load_layout_file(basename, system.name))
 			m_external_artwork |= load_layout_file(basename, "default");
 		else
 			m_external_artwork = true;
@@ -2353,6 +2366,9 @@ void render_target::load_additional_layout_files(const char *basename, bool have
 		if (!load_layout_file(m_manager.machine().root_device(), *root, m_manager.machine().options().art_path(), nullptr))
 			throw emu_fatalerror("Couldn't parse generated layout??");
 	}
+
+	// these come after everything else, including the generated views
+	load_shared_layout_files(basename, software_layouts, used_layouts);
 }
 
 
@@ -2415,7 +2431,222 @@ bool render_target::load_layout_file(const char *dirname, const internal_layout 
 	return true;
 }
 
-bool render_target::load_layout_file(const char *dirname, const char *filename)
+//-------------------------------------------------
+//  artwork for the software in use
+//-------------------------------------------------
+
+namespace {
+
+constexpr char SOFTWARE_LAYOUT_LIST[] = "overlay.txt";  // in the artwork directory of the system
+constexpr char SOFTWARE_LAYOUT_EMPTY[] = "[empty]";     // stands for a system started with no software
+constexpr char SOFTWARE_LAYOUT_ALL[] = "[all]";         // layouts to offer whatever the software
+
+// compare a name to a pattern with * and ?, ignoring case
+bool software_layout_match(std::string_view pattern, std::string_view name)
+{
+	size_t p = 0, n = 0, star = std::string_view::npos, resume = 0;
+	while (n < name.length())
+	{
+		if (p < pattern.length() && pattern[p] == '*')
+		{
+			star = p++;
+			resume = n;
+		}
+		else if (p < pattern.length()
+				&& (pattern[p] == '?' || std::tolower(uint8_t(pattern[p])) == std::tolower(uint8_t(name[n]))))
+		{
+			++p;
+			++n;
+		}
+		else if (star != std::string_view::npos)
+		{
+			p = star + 1;
+			n = ++resume;
+		}
+		else
+			return false;
+	}
+	while (p < pattern.length() && pattern[p] == '*')
+		++p;
+	return p == pattern.length();
+}
+
+} // anonymous namespace
+
+
+//-------------------------------------------------
+//  read_software_layouts - read overlay.txt. Each
+//  line is "name = layout, layout:label, ..." and
+//  lines starting with # are comments
+//-------------------------------------------------
+
+std::vector<render_target::software_layout> render_target::read_software_layouts(const char *artpath, const char *dirname)
+{
+	std::vector<software_layout> result;
+	emu_file file(artpath, OPEN_FLAG_READ);
+	file.set_restrict_to_mediapath(1);
+	std::string const fname = std::string(dirname) + PATH_SEPARATOR + SOFTWARE_LAYOUT_LIST;
+	for (std::error_condition err = file.open(fname); !err; err = file.open_next())
+	{
+		char buffer[4096];
+		for (int number = 1; file.gets(buffer, sizeof(buffer)); ++number)
+		{
+			std::string_view line(buffer);
+			if (number == 1 && line.substr(0, 3) == "\xef\xbb\xbf")
+				line.remove_prefix(3);
+			line = strtrimspace(line);
+			if (line.empty() || line.front() == '#')
+				continue;
+
+			// a file name can contain an equals sign, a layout name should not
+			size_t const equals = line.rfind('=');
+			software_layout entry;
+			if (equals != std::string_view::npos)
+			{
+				entry.pattern = strtrimspace(line.substr(0, equals));
+				std::string_view rest = line.substr(equals + 1);
+				while (!rest.empty())
+				{
+					size_t const comma = rest.find(',');
+					std::string_view const item = rest.substr(0, comma);
+					size_t const colon = item.find(':');
+					std::string const layout(strtrimspace(item.substr(0, colon)));
+					std::string const label((colon != std::string_view::npos) ? strtrimspace(item.substr(colon + 1)) : std::string_view());
+					if (!layout.empty())
+						entry.layouts.emplace_back(layout, label.empty() ? layout : label);
+					rest = (comma != std::string_view::npos) ? rest.substr(comma + 1) : std::string_view();
+				}
+			}
+			if (entry.pattern.empty() || entry.layouts.empty())
+				osd_printf_warning("%s line %d: expected \"name = layout\", ignoring\n", file.fullpath(), number);
+			else
+				result.emplace_back(std::move(entry));
+		}
+	}
+	return result;
+}
+
+
+//-------------------------------------------------
+//  load_software_layout_file - look for artwork
+//  made for the software the system starts with:
+//  what overlay.txt says, or <software>.lay, and
+//  failing that the same for its parents
+//-------------------------------------------------
+
+bool render_target::load_software_layout_file(const char *dirname, std::vector<software_layout> const &table, std::vector<std::string> &used)
+{
+	running_machine &machine = m_manager.machine();
+
+	// returns true when the search is over, with or without artwork
+	bool loaded = false;
+	auto const try_name =
+			[this, dirname, &table, &used, &loaded] (std::string const &name)
+			{
+				for (software_layout const &entry : table)
+				{
+					if (!software_layout_match(entry.pattern, name))
+						continue;
+					if (entry.layouts.size() == 1 && !core_stricmp(entry.layouts.front().first, "none"))
+						return true;
+					for (auto const &[layout, label] : entry.layouts)
+					{
+						// the first one keeps its view names, so a choice of view carries over between titles
+						if (load_layout_file(dirname, layout.c_str(), loaded ? label.c_str() : nullptr, true))
+						{
+							loaded = true;
+							used.emplace_back(layout);
+						}
+						else
+							osd_printf_warning("%s: no artwork '%s' for '%s'\n", SOFTWARE_LAYOUT_LIST, layout, name);
+					}
+					if (loaded)
+						return true;
+					break;
+				}
+				loaded = load_layout_file(dirname, name.c_str(), nullptr, true);
+				if (loaded)
+					used.emplace_back(name);
+				return loaded;
+			};
+
+	// Targets are created before the images are loaded, so go by the options. They are the same for the
+	// command line, the software selection menu and the file manager, which starts the machine over.
+	bool empty = true;
+	for (device_image_interface &image : image_interface_enumerator(machine.root_device()))
+	{
+		if (!image.user_loadable() || !machine.options().has_image_option(image.instance_name()))
+			continue;
+
+		std::string const &value = machine.options().image_option(image.instance_name()).value();
+		if (value.empty())
+			continue;
+		empty = false;
+
+		std::string list, name;
+		bool const from_list = software_name_parse(value, &list, &name);
+		if (!from_list)
+			name = strmakelower(core_filename_extract_base(value, true)); // a file: go by its name
+		if (!name.empty() && try_name(name))
+			return loaded;
+		if (!from_list)
+			continue;
+
+		for (software_list_device &swlist : software_list_device_enumerator(machine.root_device()))
+		{
+			if (!list.empty() && list != swlist.list_name())
+				continue;
+			software_info const *info = swlist.find(name);
+			for (int depth = 0; info && !info->parentname().empty() && depth < 8; ++depth)
+			{
+				if (try_name(info->parentname()))
+					return loaded;
+				info = swlist.find(info->parentname());
+			}
+		}
+	}
+
+	if (empty)
+	{
+		if (try_name(SOFTWARE_LAYOUT_EMPTY))
+			return loaded;
+
+		// The Vectrex has Mine Storm built in and starts it when the port is empty
+		if (!strcmp(machine.system().name, "vectrex"))
+			return try_name("minestrm") && loaded;
+	}
+
+	return false;
+}
+
+
+//-------------------------------------------------
+//  load_shared_layout_files - add the layouts that
+//  overlay.txt offers with all software. They go
+//  last, so none of them becomes the default view
+//-------------------------------------------------
+
+void render_target::load_shared_layout_files(const char *dirname, std::vector<software_layout> const &table, std::vector<std::string> const &used)
+{
+	std::vector<std::string> seen(used);
+	for (software_layout const &entry : table)
+	{
+		if (core_stricmp(entry.pattern, SOFTWARE_LAYOUT_ALL))
+			continue;
+		for (auto const &[layout, label] : entry.layouts)
+		{
+			if (std::any_of(seen.begin(), seen.end(), [&layout = layout] (std::string const &x) { return !core_stricmp(x, layout); }))
+				continue;
+			seen.emplace_back(layout);
+			if (!load_layout_file(dirname, layout.c_str(), label.c_str(), true))
+				osd_printf_warning("%s: no artwork '%s' for '%s'\n", SOFTWARE_LAYOUT_LIST, layout, SOFTWARE_LAYOUT_ALL);
+			else if (!m_first_shared_file)
+				m_first_shared_file = &m_filelist.back();
+		}
+	}
+}
+
+bool render_target::load_layout_file(const char *dirname, const char *filename, const char *viewlabel, bool firstonly)
 {
 	// build the path and optionally prepend the directory
 	std::string fname;
@@ -2441,6 +2672,11 @@ bool render_target::load_layout_file(const char *dirname, const char *filename)
 			auto const dirsep(std::find_if(artdir.rbegin(), artdir.rend(), &util::is_directory_separator));
 			artdir.erase(dirsep.base(), artdir.end());
 
+			// tell the views apart when several layouts are offered together
+			util::xml::data_node *const layoutnode = viewlabel ? rootnode->get_child("mamelayout") : nullptr;
+			for (util::xml::data_node *view = layoutnode ? layoutnode->get_child("view") : nullptr; view; view = view->get_next_sibling("view"))
+				view->set_attribute("name", util::string_format("%s (%s)", view->get_attribute_string("name", ""), viewlabel).c_str());
+
 			// record a warning if we didn't get a properly-formatted XML file
 			if (!load_layout_file(m_manager.machine().root_device(), *rootnode, nullptr, artdir.c_str()))
 				osd_printf_warning("Improperly formatted XML layout file '%s', ignoring\n", filename);
@@ -2460,6 +2696,8 @@ bool render_target::load_layout_file(const char *dirname, const char *filename)
 		{
 			osd_printf_warning("Error parsing XML layout file '%s', ignorning\n", filename);
 		}
+		if (firstonly && result)
+			break;
 	}
 	return result;
 }
@@ -2997,9 +3235,10 @@ void render_target::config_load(util::xml::data_node const *targetnode)
 	const char *viewname = targetnode->get_attribute_string("view", nullptr);
 	if (viewname)
 	{
+		m_config_view = viewname;
 		for (unsigned viewnum = 0; m_views.size() > viewnum; viewnum++)
 		{
-			if (!strcmp(viewname, view_name(viewnum)))
+			if (!is_shared_view(viewnum) && !strcmp(viewname, view_name(viewnum)))
 			{
 				set_view(viewnum);
 				break;
@@ -3091,9 +3330,24 @@ bool render_target::config_save(util::xml::data_node &targetnode)
 	targetnode.set_attribute_int("index", index());
 
 	// output the view
-	if (&current_view() != m_base_view)
+	bool const shared = is_shared_view(view_index(current_view()));
+	if (&current_view() != m_base_view && !shared)
 	{
 		targetnode.set_attribute("view", current_view().name().c_str());
+		changed = true;
+	}
+	else if (!m_config_view.empty()
+			&& (shared || current_view().name() == m_config_view
+				|| std::none_of(
+					m_views.begin(),
+					m_views.begin() + std::min<size_t>(m_first_shared_view, m_views.size()),
+					[this] (auto const &x) { return x.first.name() == m_config_view; })))
+	{
+		// The artwork, and with it the default view, can depend on the software. Do not forget a choice
+		// because it happens to be the default for this title, or is not on offer with it. The views
+		// offered with all software only last for the session, or they would replace the artwork of
+		// every title from then on.
+		targetnode.set_attribute("view", m_config_view.c_str());
 		changed = true;
 	}
 
@@ -3678,9 +3932,10 @@ void render_manager::resolve_tags()
 void render_manager::config_load(config_type cfg_type, config_level cfg_level, util::xml::data_node const *parentnode)
 {
 	// we only care about system-specific configuration with matching nodes
-	if (cfg_type == config_type::DEFAULT)
+	if (cfg_type == config_type::INIT || cfg_type == config_type::DEFAULT)
 	{
-		// let the targets stabilise themselves
+		// let the targets stabilise themselves - INIT always comes, DEFAULT needs a default.cfg, and without
+		// either the first run saved the view it happened to start with as if the user had chosen it
 		for (render_target &target : m_targetlist)
 		{
 			if (!target.hidden())

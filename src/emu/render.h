@@ -706,7 +706,18 @@ private:
 	void load_layout_files(const internal_layout *layoutfile, bool singlefile);
 	void load_layout_files(util::xml::data_node const &rootnode, bool singlefile);
 	void load_additional_layout_files(const char *basename, bool have_artwork);
-	bool load_layout_file(const char *dirname, const char *filename);
+	// a line of overlay.txt
+	struct software_layout
+	{
+		std::string pattern;                                        // software name, or image file name without extension
+		std::vector<std::pair<std::string, std::string> > layouts;  // layout file, name for its views
+	};
+
+	static std::vector<software_layout> read_software_layouts(const char *artpath, const char *dirname);
+	bool load_software_layout_file(const char *dirname, std::vector<software_layout> const &table, std::vector<std::string> &used);
+	void load_shared_layout_files(const char *dirname, std::vector<software_layout> const &table, std::vector<std::string> const &used);
+	bool is_shared_view(unsigned index) const { return m_first_shared_view <= index; }
+	bool load_layout_file(const char *dirname, const char *filename, const char *viewlabel = nullptr, bool firstonly = false);
 	bool load_layout_file(const char *dirname, const internal_layout &layout_data, device_t *device = nullptr);
 	bool load_layout_file(device_t &device, util::xml::data_node const &rootnode, const char *searchpath, const char *dirname);
 	void add_container_primitives(render_primitive_list &list, const object_transform &root_xform, const object_transform &xform, render_container &container, int blendmode);
@@ -754,6 +765,9 @@ private:
 	pointer_info_vector     m_pointers;                 // state of pointers over this target
 	hit_test_vector         m_clickable_items;          // for tracking clicked elements
 	layout_view *           m_base_view;                // the view at the time of first frame
+	std::string             m_config_view;              // the view the configuration file asked for
+	layout_file const *     m_first_shared_file = nullptr; // first of the layouts offered with all software
+	unsigned                m_first_shared_view = ~0U;  // index of the first view from those layouts
 	int                     m_base_orientation;         // the orientation at the time of first frame
 	render_layer_config     m_base_layerconfig;         // the layer configuration at the time of first frame
 	int                     m_maxtexwidth;              // maximum width of a texture
