@@ -1,0 +1,89 @@
+# Which overlay goes with which software (save this file as UTF-8)
+#
+#   name = layout
+#   name = layout, another layout:view name, ...
+#
+# name     Short name in the software list, or the ROM file name without its extension.
+#          Upper and lower case are the same. * matches any number of characters and
+#          ? matches one. The lines are tried from the top and the first match is used.
+#          [empty] is for starting without a cartridge.
+#          [all] adds overlays that can be chosen with any software. It can be repeated
+#          on as many lines as needed. These come last in the menu, are never chosen
+#          automatically, and are not remembered for the next start.
+# layout   Name of a .lay file in this folder, without the extension, or none for no overlay.
+#          The first one is shown automatically. The others can be chosen as views in the
+#          video options menu.
+#
+# Software not listed here uses the .lay file of the same name if there is one,
+# and otherwise whatever its parent in the software list uses.
+# Lines starting with # are ignored. Changes take effect the next time you start.
+
+[empty]    = minestrm
+
+# Software with more than one overlay
+# Star Ship is Star Trek under another title, so both offer the same overlays,
+# each starting with its own.
+# Harmagedon runs the Star Ship ROM, so it needs no line of its own.
+startrek   = startrek, starship:Star Ship, harmagedon:Harmagedon
+starship   = starship, startrek:Star Trek, harmagedon:Harmagedon
+scramble   = scramble, scrwars:Scramble Wars
+headsup    = headsup, soccer:Soccer Football
+spinball   = spinball, flipper:Flipper Pinball
+
+# ROM files opened directly
+Armor Attack (1982)*               = armora
+Bedlam (1983)*                     = bedlam
+Berzerk (1982)*                    = berzerk
+Blitz! - Action Football*          = blitz
+Clean Sweep (1982)*                = cleanswp
+Clean Sweep (Mr Boston Version)*   = cleanswp
+Cosmic Chasm (1982)*               = cchasm
+Fortress of Narzod (1982)*         = fnarzod
+Heads Up - Action Soccer*          = headsup, soccer:Soccer Football
+Hyperchase (1982)*                 = hyprchas
+Mine Storm (1982)*                 = minestrm
+Mine Storm II (1983)*              = minestrm
+Polar Rescue (1983)*               = polarres
+Pole Position (1982)*              = polepos
+Rip-Off (1982)*                    = ripoff
+Scramble (1982)*                   = scramble, scrwars:Scramble Wars
+Solar Quest (1982)*                = solarq
+Space Wars (1982)*                 = spacewar
+Spike (1983)*                      = spike
+Spinball (1983)*                   = spinball, flipper:Flipper Pinball
+Star Castle (1983)*                = starcas
+Star Hawk (1982)*                  = starhawk
+Star Ship (1982)*                  = starship, startrek:Star Trek, harmagedon:Harmagedon
+Star Trek - The Motion Picture*    = startrek, starship:Star Ship, harmagedon:Harmagedon
+Web Warp (1983)*                   = webwarp
+Web Wars (1983)*                   = webwars
+
+# Available with any software
+[all] = armora:Armor Attack
+[all] = bedlam:Bedlam
+[all] = berzerk:Berzerk
+[all] = blitz:Blitz!
+[all] = cleanswp:Clean Sweep
+[all] = cchasm:Cosmic Chasm
+[all] = flipper:Flipper Pinball
+[all] = fnarzod:Fortress of Narzod
+[all] = harmagedon:Harmagedon
+[all] = headsup:Heads Up
+[all] = hyprchas:Hyperchase
+[all] = minestrm:Mine Storm
+[all] = polarres:Polar Rescue
+[all] = polepos:Pole Position
+[all] = ripoff:Rip-Off
+[all] = scramble:Scramble
+[all] = scrwars:Scramble Wars
+[all] = soccer:Soccer Football
+[all] = solarq:Solar Quest
+[all] = spacewar:Space Wars
+[all] = spike:Spike
+[all] = spinball:Spinball
+[all] = starcas:Star Castle
+[all] = starhawk:Star Hawk
+[all] = starship:Star Ship
+[all] = startrek:Star Trek
+[all] = webwarp:Web Warp
+[all] = webwars:Web Wars
