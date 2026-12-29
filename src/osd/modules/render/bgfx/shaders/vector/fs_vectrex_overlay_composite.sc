@@ -141,7 +141,8 @@ void main()
 			clamp(vx_cover * clamp(u_vx_shadow.x, 0.0, 1.0)
 				* mix(1.0, max(u_vx_shadow_ink.y, 0.0), vx_sag), 0.0, 1.0));
 	}
-	vec3 dark_resin = static_filter
+	// Room light crosses the resin on the way in and again on the way out.
+	vec3 dark_resin = static_filter * static_filter
 		* (u_overlay_params1.y * u_overlay_params1.x * u_overlay_params2.x * resin_coverage) * vx_shadow;
 	gl_FragColor = vec4(behind_resin * color_filter + dark_resin, 1.0) * v_color0;
 }
