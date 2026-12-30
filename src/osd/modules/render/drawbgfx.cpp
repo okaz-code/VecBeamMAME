@@ -1702,6 +1702,7 @@ renderer_bgfx::renderer_bgfx(osd_window &window, parent_module &parent)
 	, m_max_view(0)
 	, m_avi_writer()
 	, m_avi_target(nullptr)
+	, m_avi_window_presented(false)
 	, m_avi_readback_head(0)
 	, m_avi_readback_count(0)
 	, m_avi_autostart_done(false)
@@ -5534,6 +5535,7 @@ int renderer_bgfx::draw(int update)
 	// HDR composite: reset the per-frame work-target view.
 	m_hdr_work_view = UINT_MAX;
 	m_vectrex_overlay_active = false;
+	m_avi_window_presented = false;
 
 	m_new_dimensions = window().get_size_pixels();
 	s_width[window_index] = m_new_dimensions.width();
@@ -9021,8 +9023,12 @@ int renderer_bgfx::draw(int update)
 			// While AVI recording, present into the capture target instead: update_recording()
 			// reads that target back for the encoder, and render_avi_quad() copies it to the
 			// backbuffer so the window keeps showing the picture during recording.
+			// Not on an HDR display, though: the file is untagged 8-bit video, which players take
+			// for SDR, so PQ or EDR values in it come out washed out or clipped. There the window
+			// is presented as usual and the capture target gets an SDR present of its own below.
+			const bool sdr_capture = drawing_to_avi_target() && (s_bgfx_hdr_active || s_bgfx_edr_active);
 			bgfx::FrameBufferHandle present_fb = BGFX_INVALID_HANDLE;
-			if (drawing_to_avi_target())
+			if (drawing_to_avi_target() && !sdr_capture)
 				present_fb = m_avi_target->target();
 			else if (m_framebuffer != nullptr)
 				present_fb = m_framebuffer->target();
@@ -9037,12 +9043,12 @@ int renderer_bgfx::draw(int update)
 			bx::mtxOrtho(present_proj, 0.0f, w, h, 0.0f, 0.0f, 100.0f, 0.0f, bgfx::getCaps()->homogeneousDepth);
 			bgfx::setViewTransform(present_view, nullptr, present_proj);
 
+			const float output_reference_white = s_bgfx_edr_active
+				? m_module().edr_reference_white_nits()
+				: m_module().paper_white_nits();
 			bgfx_uniform *hp = m_hdr_present_effect->uniform("u_hdr_params");
 			if (hp)
 			{
-				const float output_reference_white = s_bgfx_edr_active
-					? m_module().edr_reference_white_nits()
-					: m_module().paper_white_nits();
 				float vals[4] = {
 					vec_beam_peak_nits(output_reference_white),
 					output_reference_white,
@@ -9173,6 +9179,36 @@ int renderer_bgfx::draw(int update)
 				bgfx::setVertexBuffer(0, &upscale_vb);
 				m_hdr_upscale_effect->submit(upscale_view);
 			}
+
+			if (sdr_capture)
+			{
+				// Same picture and same reference white, through the shader's SDR branch. The chain's
+				// SDR highlight sliders, uploaded above, fold what lies above white back under it.
+				const uint16_t capture_view = uint16_t(s_current_view++);
+				bgfx_view_profile::name(capture_view, "avi_sdr_present");
+				bgfx::setViewFrameBuffer(capture_view, m_avi_target->target());
+				bgfx::setViewRect(capture_view, 0, 0, uint16_t(w), uint16_t(h));
+				bgfx::setViewClear(capture_view, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+				bgfx::setViewMode(capture_view, bgfx::ViewMode::Sequential);
+				bgfx::setViewTransform(capture_view, nullptr, present_proj);
+
+				if (hp)
+				{
+					float vals[4] = { vec_beam_peak_nits(output_reference_white), output_reference_white, 0.0f, 0.0f };
+					hp->set(vals, sizeof(vals));
+					hp->upload();
+				}
+				if (present_dims)
+				{
+					float vals[4] = { -1.0f / w, 1.0f / h, 0.0f, 0.0f };
+					present_dims->set(vals, sizeof(vals));
+					present_dims->upload();
+				}
+				if (st) bgfx::setTexture(0, st->handle(), present_src);
+				bgfx::setVertexBuffer(0, &vb);
+				m_hdr_present_effect->submit(capture_view);
+				m_avi_window_presented = true;
+			}
 		}
 	}
 
@@ -9206,7 +9242,21 @@ int renderer_bgfx::draw(int update)
 
 		if (m_avi_writer && m_avi_writer->recording() && window_index == 0)
 		{
-			render_avi_quad();
+			if (!m_avi_window_presented)
+			{
+				render_avi_quad();
+			}
+			else
+			{
+				// The window already has its picture; update_recording() only needs a view that
+				// sorts after the capture's present to run its blit in.
+				const uint16_t blit_view = uint16_t(s_current_view++);
+				bgfx_view_profile::name(blit_view, "avi_blit");
+				bgfx::setViewFrameBuffer(blit_view, BGFX_INVALID_HANDLE);
+				bgfx::setViewRect(blit_view, 0, 0, uint16_t(s_width[0]), uint16_t(s_height[0]));
+				bgfx::setViewClear(blit_view, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+				bgfx::touch(blit_view);
+			}
 			bgfx::touch(s_current_view);
 			update_recording();
 		}
@@ -9506,7 +9556,7 @@ void renderer_bgfx::update_recording()
 
 	const int slot = (m_avi_readback_head + m_avi_readback_count) % AVI_READBACK_SLOTS;
 
-	// s_current_view - 1 is render_avi_quad()'s view. Keying the blit to a view that sorts
+	// s_current_view - 1 is render_avi_quad()'s view, or the blit view in its place. Keying the blit to a view that sorts
 	// after the HDR present view matters: bgfx runs blits when their view begins, so an
 	// earlier view would read the avi target before the present pass has written this frame.
 	bgfx::blit(s_current_view > 0 ? s_current_view - 1 : 0, m_avi_texture, 0, 0, bgfx::getTexture(m_avi_target->target()));

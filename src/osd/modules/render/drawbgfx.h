@@ -799,6 +799,7 @@ private:
 
 	std::unique_ptr<avi_write> m_avi_writer;
 	bgfx_target *m_avi_target;
+	bool m_avi_window_presented;       // this frame: the window was presented apart from m_avi_target
 	bgfx::TextureHandle m_avi_texture;
 	bitmap_rgb32 m_avi_bitmap;
 	// bgfx::readTexture fills its destination buffer on the render thread, and only promises the
