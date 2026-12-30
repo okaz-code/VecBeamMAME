@@ -74,7 +74,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
-| `line_point_threshold` | Line/Point Threshold (px) | The boundary, in pixels, below which a segment is treated as a point. Measured after layout and orientation, in a space that preserves the segment's true length. | 2 [0, 8] /0.5 | color/mono/vectrex | — |
+| `line_point_threshold` | Line/Point Threshold (px) | The boundary, in pixels, below which a segment is treated as a point. Measured after layout and orientation, in a space that preserves the segment's true length. | color: 2 [0, 8] /0.5<br>mono: 2 [0, 8] /0.5<br>vectrex: 0.5 [0, 8] /0.5 | color/mono/vectrex | — |
 | `point_width_scale` | Point Width Scale | The width multiplier for points. Colour's 1.8 makes points read thicker than lines; monochrome's 0.6 does the opposite. | color: 1.8 [0.05, 4] /0.05<br>mono: 0.6 [0.05, 4] /0.05<br>vectrex: 1.3 [0.05, 4] /0.05 | color/mono/vectrex | scale: [M] Point Size |
 | `point_brightness_scale` | Point Brightness Scale | The brightness multiplier for points. A point covers little area and is lost at the same luminance; this compensates. | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | scale: [M] Point Brightness<br>factor curve: [M] Vividness |
 | `point_roundness` | Point Roundness | How round a point is. 0 is the same cross-section as a line, 1 a perfect circle. | color: 0.25 [0, 1] /0.05<br>mono: 0.4 [0, 1] /0.05<br>vectrex: 0.4 [0, 1] /0.05 | color/mono/vectrex | — |
@@ -88,7 +88,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 
 | Name | Label | Description | Value | Chains | Driven by |
 |---|---|---|---|---|---|
-| `defocus` | Defocus (beam blur),  | Blur amount per axis (a vec2), applied uniformly across the face. The electron beam's spot size itself. | color: [0.3, 0.3] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>mono: [0.2, 0.2] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>vectrex: [0.4, 0.4] [[0.0, 0.0], [2.0, 2.0]] /0.1 | color/mono/vectrex | scale: [M] Defocus |
+| `defocus` | Defocus (beam blur),  | Blur amount per axis (a vec2), applied uniformly across the face. The electron beam's spot size itself. | color: [0.3, 0.3] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>mono: [0.2, 0.2] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>vectrex: [0.4, 0.8] [[0.0, 0.0], [2.0, 2.0]] /0.1 | color/mono/vectrex | scale: [M] Defocus |
 | `edge_defocus` | Edge Defocus | Astigmatism from deflection angle. The further from centre, the more obliquely the beam lands, so the spot stretches into an ellipse and blurs. | color: 0.1 [0, 8] /0.1<br>mono: 0.2 [0, 8] /0.1<br>vectrex: 0.1 [0, 8] /0.1 | color/mono/vectrex | scale: [M] Defocus<br>on/off: [M] Monitor/Glass Sim |
 | `edge_defocus_curve` | Edge Defocus Curve | How the effect bends with distance from centre. Larger means nothing near the middle and a sudden onset at the edges. | 3 [0.5, 4] /0.1 | color/mono/vectrex | — |
 
@@ -145,7 +145,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `analytic_glow_width` | Glow Source Radius (all vectors) | Its radius in pixels. The monochrome maximum of 160 is wide, to express the spread of a long-persistence tube. | color: 26 [1, 80] /1<br>mono: 15 [1, 160] /1<br>vectrex: 8 [1, 160] /1 | color/mono/vectrex | — |
 | `glow_narrow` | Glow Narrow Strength | The strength of the narrow bloom stage. The defaults of 0.003 to 0.005 are tiny because bloom adds, so a little is enough. | color: 0.008 [0, 0.2] /0.001<br>mono: 0.002 [0, 0.2] /0.001<br>vectrex: 0.004 [0, 0.2] /0.001 | color/mono/vectrex | scale: [M] Bloom Strength |
 | `overload_core_gain` | Overload Hot Core Gain | The strength of the white-hot core under overload - what is added to the core as direct emission. | 0.015 [0, 0.5] /0.005 | color | — |
-| `glow_wide` | Glow Wide (low-res) | The wide bloom stage, computed on a low-resolution target so it is cheap. The default is tiny - 0.00018 on monochrome. | color: 0.0015 [0, 0.02] /0.0001<br>mono: 0.00016 [0, 0.02] /1e-05<br>vectrex: 0.0002 [0, 0.02] /0.0001 | color/mono/vectrex | scale: [M] Bloom Strength |
+| `glow_wide` | Glow Wide (low-res) | The wide bloom stage, computed on a low-resolution target so it is cheap. The default is tiny - 0.00018 on monochrome. | color: 0.0015 [0, 0.02] /0.0001<br>mono: 0.00016 [0, 0.02] /1e-05<br>vectrex: 0 [0, 0.02] /0.0001 | color/mono/vectrex | scale: [M] Bloom Strength |
 | `glow_wide_reach` | Glow Wide Reach | How far the wide glow reaches - how many pyramid levels are used. | 8 [0, 16] /0.25 | color | — |
 | `glow_wide_pivot` | Glow Wide Pivot (source level) | The reference level of that shaping. This level does not move; only above and below it bend. | 1 [0.05, 4] /0.05 | color | — |
 | `glow_wide_curve` | Glow Wide Curve (above pivot up) | The shaping curve of the wide glow. Above 1 it crushes dim glow and keeps only the bright parts. | 0.8 [0.5, 3] /0.05 | color | — |
@@ -269,7 +269,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `shadow_mask_scale` | Shadow Mask Size (px @1080p) | The mask pitch, in pixels referred to 1080p. | 0.65 [0.25, 8] /0.05 | color | — |
 | `shadow_mask_brightboost` | Shadow Mask Brightness Boost | Compensation for the brightness the mask costs. Default 0, so none. | 0 [0, 2] /0.05 | color | — |
 | `masked_core_peak` | Masked Core Peak Limit | The peak limit on the core as seen through the mask. | color: 8 [0, 16] /0.05<br>mono: 0 [0, 8] /0.05<br>vectrex: 0 [0, 8] /0.05 | color/mono/vectrex | — |
-| `core_overlap_max` | Direct Core Overlap | How direct overlap of cores is handled (0/1). | 1 [0, 1] /1 | color | — |
+| `core_overlap_max` | Direct Core Overlap | How direct overlap of cores is handled (0/1). | 0 [0, 1] /1 | color | — |
 | `ambient_mask` | Ambient Shadow-Mask (0=flat,1=masked) | Whether ambient light goes through the mask. 1 = through it (on a real tube the unexcited phosphor is seen through the mask too), 0 = flat. | 1 [0, 1] /0.05 | color | — |
 
 ## Tube, ambient and bezel
@@ -338,6 +338,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `beam_peak_ratio` | HDR Beam Peak (x SDR white) | — | color: 2.5 [0.25, 30] /0.05<br>mono: 1.2 [0.25, 30] /0.05<br>vectrex: 0.96 [0.25, 30] /0.05 | color/mono/vectrex | scale: [M] Beam Brightness |
 | `beam_window_adaptive` | Beam Time Window Adaptive Rate | — | 1 [0, 1] /1 | color/mono/vectrex | — |
 | `beam_window_latch_ms` | Beam Time Window Latch Hold (ms) | — | 750 [0, 5000] /50 | color/mono/vectrex | — |
+| `core_whitening` | Bright Core Whitening | — | 0.5 [0, 1] /0.05 | mono/vectrex | — |
 | `dwell_energy_curve` | Dwell Energy Curve (0=off) | — | 0 [0, 2] /0.05 | color | — |
 | `dwell_energy_max` | Dwell Energy Max (x) | — | 8 [1, 32] /0.5 | color | — |
 | `dwell_energy_norm` | Dwell Energy Reference (widths/ms) | — | 0.03 [0.005, 4] /0.005 | color | — |
@@ -347,7 +348,9 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `hdr_headroom_override` | HDR Headroom Override (x SDR white, 0 = live) | — | 0 [0, 16] /0.05 | color/mono/vectrex | — |
 | `hdr_peak_target_nits` | HDR Peak Target (nits) | — | 3000 [0, 10000] /50 | color/mono/vectrex | — |
 | `hdr_shoulder_start` | HDR Shoulder Start (x display ceiling) | — | 0.85 [0.05, 1] /0.05 | color/mono/vectrex | — |
-| `join_extend` | Polyline Joint Seam Extend | — | 1 [0, 1] /0.05 | color | — |
+| `hotspot_gain` | Hotspot Glow Gain | — | mono: 0.75 [0, 4] /0.05<br>vectrex: 0.5 [0, 4] /0.05 | mono/vectrex | — |
+| `hotspot_sigma` | Hotspot Glow Sigma (px) | — | 3 [1, 16] /0.25 | mono/vectrex | — |
+| `join_extend` | Polyline Joint Seam Extend | — | 0 [0, 1] /0.05 | color | — |
 | `masked_core_peak_emit` | Masked Core Peak Limit (emission) | — | color: 8 [0, 8] /0.05<br>mono: 0 [0, 8] /0.05<br>vectrex: 0 [0, 8] /0.05 | color/mono/vectrex | — |
 | `overlay_shadow` | Overlay Rear-Print Shadow | — | 0.75 [0, 1] /0.05 | vectrex | — |
 | `overlay_shadow_azimuth` | Overlay Shadow Azimuth (deg) | — | 50 [0, 360] /5 | vectrex | — |
@@ -356,6 +359,7 @@ Legend: the value column is `default [min, max] /step`.  Where the chains differ
 | `overlay_shadow_ink` | Overlay Shadow Ink Transmission | — | 0.05 [0, 1] /0.01 | vectrex | — |
 | `overlay_shadow_rim_gain` | Overlay Shadow Rim Gain | — | 1 [0, 4] /0.05 | vectrex | — |
 | `overlay_shadow_source_angle` | Overlay Shadow Source Angle (deg) | — | 30 [0, 170] /1 | vectrex | — |
+| `phosphor_over_persistence` | Phosphor Excess Persistence (1 = full) | — | 1 [0, 1] /0.05 | vectrex | — |
 | `rgb_spot_beam` | RGB Spot Width (per channel) | — | 1 [0, 1] /1 | color | — |
 | `spot_scale_blue` | RGB Spot Scale Blue (x) | — | 1.5 [0.25, 3] /0.01 | color | — |
 | `spot_scale_green` | RGB Spot Scale Green (x) | — | 0.7 [0.25, 3] /0.01 | color | — |

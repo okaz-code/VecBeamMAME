@@ -74,7 +74,7 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
-| `line_point_threshold` | Line/Point Threshold (px) | これより短い線分を「点」として扱う境界(px)。単位はレイアウト / 向きの変換後で、 元の線分の実長を保った座標系。 | 2 [0, 8] /0.5 | color/mono/vectrex | — |
+| `line_point_threshold` | Line/Point Threshold (px) | これより短い線分を「点」として扱う境界(px)。単位はレイアウト / 向きの変換後で、 元の線分の実長を保った座標系。 | color: 2 [0, 8] /0.5<br>mono: 2 [0, 8] /0.5<br>vectrex: 0.5 [0, 8] /0.5 | color/mono/vectrex | — |
 | `point_width_scale` | Point Width Scale | 点の幅倍率。color の 1.8 は「点を線より太く見せる」較正、mono の 0.6 は逆に細く。 | color: 1.8 [0.05, 4] /0.05<br>mono: 0.6 [0.05, 4] /0.05<br>vectrex: 1.3 [0.05, 4] /0.05 | color/mono/vectrex | 倍率: [M] Point Size |
 | `point_brightness_scale` | Point Brightness Scale | 点の輝度倍率。点は面積が小さいので同じ輝度では埋もれる。それを補う。 | color: 2 [0, 4] /0.05<br>mono: 2.25 [0, 4] /0.05<br>vectrex: 2.25 [0, 4] /0.05 | color/mono/vectrex | 倍率: [M] Point Brightness<br>倍率の折れ線: [M] Vividness |
 | `point_roundness` | Point Roundness | 点の丸み。0 = 線と同じ断面、1 = 完全な円。 | color: 0.25 [0, 1] /0.05<br>mono: 0.4 [0, 1] /0.05<br>vectrex: 0.4 [0, 1] /0.05 | color/mono/vectrex | — |
@@ -88,7 +88,7 @@ English: [added-parameters.md](added-parameters.md)
 
 | 内部名 | 表示名 | 説明 | 値 | チェイン | 駆動マクロ |
 |---|---|---|---|---|---|
-| `defocus` | Defocus (beam blur),  | X/Y 別のボケ量(vec2)。管面全体に一律にかかる。電子ビームのスポット径そのもの。 | color: [0.3, 0.3] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>mono: [0.2, 0.2] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>vectrex: [0.4, 0.4] [[0.0, 0.0], [2.0, 2.0]] /0.1 | color/mono/vectrex | 倍率: [M] Defocus |
+| `defocus` | Defocus (beam blur),  | X/Y 別のボケ量(vec2)。管面全体に一律にかかる。電子ビームのスポット径そのもの。 | color: [0.3, 0.3] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>mono: [0.2, 0.2] [[0.0, 0.0], [2.0, 2.0]] /0.1<br>vectrex: [0.4, 0.8] [[0.0, 0.0], [2.0, 2.0]] /0.1 | color/mono/vectrex | 倍率: [M] Defocus |
 | `edge_defocus` | Edge Defocus | 偏向角による非点収差。画面中心から離れるほどビームが斜めに当たるので、 スポットが楕円に伸びてボケる。 | color: 0.1 [0, 8] /0.1<br>mono: 0.2 [0, 8] /0.1<br>vectrex: 0.1 [0, 8] /0.1 | color/mono/vectrex | 倍率: [M] Defocus<br>0/1: [M] Monitor/Glass Sim |
 | `edge_defocus_curve` | Edge Defocus Curve | 中心からの距離に対する効き方の曲げ。大きいほど「中心付近は効かず、端で急に効く」。 | 3 [0.5, 4] /0.1 | color/mono/vectrex | — |
 
@@ -145,7 +145,7 @@ English: [added-parameters.md](added-parameters.md)
 | `analytic_glow_width` | Glow Source Radius (all vectors) | その半径(px)。mono の上限が 160 と広いのは長残光管の拡散を表現するため。 | color: 26 [1, 80] /1<br>mono: 15 [1, 160] /1<br>vectrex: 8 [1, 160] /1 | color/mono/vectrex | — |
 | `glow_narrow` | Glow Narrow Strength | 狭いブルーム段の強度。既定が 0.003〜0.005 と極小なのは、 ブルームが加算で効くため少量で十分だから。 | color: 0.008 [0, 0.2] /0.001<br>mono: 0.002 [0, 0.2] /0.001<br>vectrex: 0.004 [0, 0.2] /0.001 | color/mono/vectrex | 倍率: [M] Bloom Strength |
 | `overload_core_gain` | Overload Hot Core Gain | オーバーロード時の白熱コアの強さ。直接発光として芯に足される分。 | 0.015 [0, 0.5] /0.005 | color | — |
-| `glow_wide` | Glow Wide (low-res) | 広いブルーム段。低解像度ターゲットで計算するので安い。既定は mono で 0.00018 と極小。 | color: 0.0015 [0, 0.02] /0.0001<br>mono: 0.00016 [0, 0.02] /1e-05<br>vectrex: 0.0002 [0, 0.02] /0.0001 | color/mono/vectrex | 倍率: [M] Bloom Strength |
+| `glow_wide` | Glow Wide (low-res) | 広いブルーム段。低解像度ターゲットで計算するので安い。既定は mono で 0.00018 と極小。 | color: 0.0015 [0, 0.02] /0.0001<br>mono: 0.00016 [0, 0.02] /1e-05<br>vectrex: 0 [0, 0.02] /0.0001 | color/mono/vectrex | 倍率: [M] Bloom Strength |
 | `glow_wide_reach` | Glow Wide Reach | 広域グローの届く距離。ピラミッドを何段まで使うか。 | 8 [0, 16] /0.25 | color | — |
 | `glow_wide_pivot` | Glow Wide Pivot (source level) | 広域グロー整形の基準レベル。このレベルは動かず、上下だけが曲がる。 | 1 [0.05, 4] /0.05 | color | — |
 | `glow_wide_curve` | Glow Wide Curve (above pivot up) | 広域グローの整形カーブ。1 より大きいと暗いグローを潰し、明るいところだけ残す。 | 0.8 [0.5, 3] /0.05 | color | — |
@@ -269,7 +269,7 @@ English: [added-parameters.md](added-parameters.md)
 | `shadow_mask_scale` | Shadow Mask Size (px @1080p) | マスクピッチ(1080p 基準の px)。 | 0.65 [0.25, 8] /0.05 | color | — |
 | `shadow_mask_brightboost` | Shadow Mask Brightness Boost | マスクで失われた輝度の補償。既定 0(補償しない)。 | 0 [0, 2] /0.05 | color | — |
 | `masked_core_peak` | Masked Core Peak Limit | マスク越しに見える核のピーク制限。 | color: 8 [0, 16] /0.05<br>mono: 0 [0, 8] /0.05<br>vectrex: 0 [0, 8] /0.05 | color/mono/vectrex | — |
-| `core_overlap_max` | Direct Core Overlap | 核の直接重なりの扱い(0/1)。 | 1 [0, 1] /1 | color | — |
+| `core_overlap_max` | Direct Core Overlap | 核の直接重なりの扱い(0/1)。 | 0 [0, 1] /1 | color | — |
 | `ambient_mask` | Ambient Shadow-Mask (0=flat,1=masked) | 環境光にマスクを掛けるか。1 = マスク越し(実機では非励起の蛍光体もマスク越しに見える)、 0 = 平坦。 | 1 [0, 1] /0.05 | color | — |
 
 ## Tube, ambient and bezel（管面・環境光・ベゼル）
@@ -338,6 +338,7 @@ English: [added-parameters.md](added-parameters.md)
 | `beam_peak_ratio` | HDR Beam Peak (x SDR white) | — | color: 2.5 [0.25, 30] /0.05<br>mono: 1.2 [0.25, 30] /0.05<br>vectrex: 0.96 [0.25, 30] /0.05 | color/mono/vectrex | 倍率: [M] Beam Brightness |
 | `beam_window_adaptive` | Beam Time Window Adaptive Rate | — | 1 [0, 1] /1 | color/mono/vectrex | — |
 | `beam_window_latch_ms` | Beam Time Window Latch Hold (ms) | — | 750 [0, 5000] /50 | color/mono/vectrex | — |
+| `core_whitening` | Bright Core Whitening | — | 0.5 [0, 1] /0.05 | mono/vectrex | — |
 | `dwell_energy_curve` | Dwell Energy Curve (0=off) | — | 0 [0, 2] /0.05 | color | — |
 | `dwell_energy_max` | Dwell Energy Max (x) | — | 8 [1, 32] /0.5 | color | — |
 | `dwell_energy_norm` | Dwell Energy Reference (widths/ms) | — | 0.03 [0.005, 4] /0.005 | color | — |
@@ -347,7 +348,9 @@ English: [added-parameters.md](added-parameters.md)
 | `hdr_headroom_override` | HDR Headroom Override (x SDR white, 0 = live) | — | 0 [0, 16] /0.05 | color/mono/vectrex | — |
 | `hdr_peak_target_nits` | HDR Peak Target (nits) | — | 3000 [0, 10000] /50 | color/mono/vectrex | — |
 | `hdr_shoulder_start` | HDR Shoulder Start (x display ceiling) | — | 0.85 [0.05, 1] /0.05 | color/mono/vectrex | — |
-| `join_extend` | Polyline Joint Seam Extend | — | 1 [0, 1] /0.05 | color | — |
+| `hotspot_gain` | Hotspot Glow Gain | — | mono: 0.75 [0, 4] /0.05<br>vectrex: 0.5 [0, 4] /0.05 | mono/vectrex | — |
+| `hotspot_sigma` | Hotspot Glow Sigma (px) | — | 3 [1, 16] /0.25 | mono/vectrex | — |
+| `join_extend` | Polyline Joint Seam Extend | — | 0 [0, 1] /0.05 | color | — |
 | `masked_core_peak_emit` | Masked Core Peak Limit (emission) | — | color: 8 [0, 8] /0.05<br>mono: 0 [0, 8] /0.05<br>vectrex: 0 [0, 8] /0.05 | color/mono/vectrex | — |
 | `overlay_shadow` | Overlay Rear-Print Shadow | — | 0.75 [0, 1] /0.05 | vectrex | — |
 | `overlay_shadow_azimuth` | Overlay Shadow Azimuth (deg) | — | 50 [0, 360] /5 | vectrex | — |
@@ -356,6 +359,7 @@ English: [added-parameters.md](added-parameters.md)
 | `overlay_shadow_ink` | Overlay Shadow Ink Transmission | — | 0.05 [0, 1] /0.01 | vectrex | — |
 | `overlay_shadow_rim_gain` | Overlay Shadow Rim Gain | — | 1 [0, 4] /0.05 | vectrex | — |
 | `overlay_shadow_source_angle` | Overlay Shadow Source Angle (deg) | — | 30 [0, 170] /1 | vectrex | — |
+| `phosphor_over_persistence` | Phosphor Excess Persistence (1 = full) | — | 1 [0, 1] /0.05 | vectrex | — |
 | `rgb_spot_beam` | RGB Spot Width (per channel) | — | 1 [0, 1] /1 | color | — |
 | `spot_scale_blue` | RGB Spot Scale Blue (x) | — | 1.5 [0.25, 3] /0.01 | color | — |
 | `spot_scale_green` | RGB Spot Scale Green (x) | — | 0.7 [0.25, 3] /0.01 | color | — |
