@@ -9486,7 +9486,8 @@ bool renderer_bgfx::drain_recording()
 
 			for (int x = 0; x < m_avi_bitmap.width(); x++)
 			{
-				*dst++ = 0xff000000 | (src[i + 0] << 16) | (src[i + 1] << 8) | src[i + 2];
+				// m_avi_texture is BGRA8, so blue comes first
+				*dst++ = 0xff000000 | (src[i + 2] << 16) | (src[i + 1] << 8) | src[i + 0];
 				i += 4;
 			}
 		}
