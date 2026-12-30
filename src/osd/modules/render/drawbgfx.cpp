@@ -1700,7 +1700,6 @@ renderer_bgfx::renderer_bgfx(osd_window &window, parent_module &parent)
 	, m_texture_cache(nullptr)
 	, m_dimensions(0, 0)
 	, m_max_view(0)
-	, m_avi_view()
 	, m_avi_writer()
 	, m_avi_target(nullptr)
 	, m_avi_readback_head(0)
@@ -1975,11 +1974,6 @@ void renderer_bgfx::record()
 		m_avi_writer->record(m_module().options().bgfx_avi_name());
 		m_avi_target = m_targets->create_target("avibuffer", bgfx::TextureFormat::BGRA8, m_new_dimensions.width(), m_new_dimensions.height(), 1, 1, TARGET_STYLE_CUSTOM, false, true, 1, 0);
 		m_avi_texture = bgfx::createTexture2D(m_new_dimensions.width(), m_new_dimensions.height(), false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
-
-		if (!m_avi_view)
-		{
-			m_avi_view.reset(new bgfx_ortho_view(this, 10, m_avi_target, m_seen_views));
-		}
 	}
 }
 
@@ -2313,6 +2307,12 @@ void renderer_bgfx::render_post_screen_quad(int view, render_primitive* prim, bg
 	effect->submit(m_ortho_view->get_index());
 }
 
+// While recording, window 0 is drawn into m_avi_target instead of its backbuffer.
+bool renderer_bgfx::drawing_to_avi_target() const
+{
+	return window().index() == 0 && m_avi_writer != nullptr && m_avi_writer->recording() && m_avi_target != nullptr;
+}
+
 void renderer_bgfx::render_avi_quad()
 {
 	const auto view = uint16_t(s_current_view);
@@ -2320,35 +2320,22 @@ void renderer_bgfx::render_avi_quad()
 	const auto h = uint16_t(s_height[0]);
 	bgfx_view_profile::name(view, "avi_quad");
 
-	if (hdr_composite())
-	{
-		// HDR chain: the present pass already encoded the finished frame into m_avi_target
-		// (draw() redirects present_fb there while recording), so this view is the display
-		// copy avi target -> window backbuffer. update_recording()'s blit is keyed to this
-		// same view, which sorts after the present view, so it reads the fresh frame.
-		// The view rect is the window here, not m_avi_bitmap, because this branch draws to the
-		// window backbuffer; the quad below is sized from m_avi_bitmap, which is allocated at
-		// the window size, so the two agree.
-		bgfx::FrameBufferHandle fb = BGFX_INVALID_HANDLE;
-		if (m_framebuffer != nullptr)
-			fb = m_framebuffer->target();
-		bgfx::setViewFrameBuffer(view, fb);
-		bgfx::setViewRect(view, 0, 0, w, h);
-		// opaque full-screen quad; the frame-start clear view already handled the backbuffer
-		bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
-		bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
-		float proj[16];
-		bx::mtxOrtho(proj, 0.0f, float(w), float(h), 0.0f, 0.0f, 100.0f, 0.0f, bgfx::getCaps()->homogeneousDepth);
-		bgfx::setViewTransform(view, nullptr, proj);
-	}
-	else
-	{
-		m_avi_view->set_index(s_current_view);
-		m_avi_view->setup();
-
-		bgfx::setViewRect(s_current_view, 0, 0, m_avi_bitmap.width(), m_avi_bitmap.height());
-		bgfx::setViewClear(s_current_view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000ff, 1.0f, 0);
-	}
+	// The finished frame is already in m_avi_target - drawn there directly by the ortho view, or
+	// by the HDR present pass - so this view is the display copy avi target -> window backbuffer.
+	// update_recording()'s blit is keyed to this same view, which sorts after both, so it reads
+	// the fresh frame. The view rect is the window; the quad below is sized from m_avi_bitmap,
+	// which is allocated at the window size, so the two agree.
+	bgfx::FrameBufferHandle fb = BGFX_INVALID_HANDLE;
+	if (m_framebuffer != nullptr)
+		fb = m_framebuffer->target();
+	bgfx::setViewFrameBuffer(view, fb);
+	bgfx::setViewRect(view, 0, 0, w, h);
+	// opaque full-screen quad, so the backbuffer needs no clear
+	bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+	bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
+	float proj[16];
+	bx::mtxOrtho(proj, 0.0f, float(w), float(h), 0.0f, 0.0f, 100.0f, 0.0f, bgfx::getCaps()->homogeneousDepth);
+	bgfx::setViewTransform(view, nullptr, proj);
 
 	bgfx::TransientVertexBuffer buffer;
 	bgfx::allocTransientVertexBuffer(&buffer, 6, ScreenVertex::ms_decl);
@@ -5688,7 +5675,10 @@ int renderer_bgfx::draw(int update)
 		bgfx_view_profile::name(clear_view, "backbuffer_clear");
 		const uint16_t cw = uint16_t(s_width[window_index]);
 		const uint16_t ch = uint16_t(s_height[window_index]);
-		bgfx::setViewFrameBuffer(clear_view, BGFX_INVALID_HANDLE);
+		if (drawing_to_avi_target())
+			bgfx::setViewFrameBuffer(clear_view, m_avi_target->target());
+		else
+			bgfx::setViewFrameBuffer(clear_view, BGFX_INVALID_HANDLE);
 		bgfx::setViewRect(clear_view, 0, 0, cw, ch);
 		bgfx::setViewClear(clear_view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000ff, 1.0f, 0);
 		bgfx::setViewMode(clear_view, bgfx::ViewMode::Sequential);
@@ -9032,8 +9022,7 @@ int renderer_bgfx::draw(int update)
 			// reads that target back for the encoder, and render_avi_quad() copies it to the
 			// backbuffer so the window keeps showing the picture during recording.
 			bgfx::FrameBufferHandle present_fb = BGFX_INVALID_HANDLE;
-			const bool avi_recording = m_avi_writer != nullptr && m_avi_writer->recording() && m_avi_target != nullptr;
-			if (avi_recording)
+			if (drawing_to_avi_target())
 				present_fb = m_avi_target->target();
 			else if (m_framebuffer != nullptr)
 				present_fb = m_framebuffer->target();
@@ -9558,8 +9547,6 @@ void renderer_bgfx::release_recording()
 
 	m_avi_readback_head = 0;
 	m_avi_readback_count = 0;
-
-	m_avi_view.reset();
 }
 
 void renderer_bgfx::add_audio_to_recording(const int16_t *buffer, int samples_this_frame)
@@ -9651,8 +9638,9 @@ void renderer_bgfx::setup_ortho_view()
 		return;
 	}
 
-	// SDR / non-HDR chain: single late view on the default backbuffer (stock behaviour).
-	m_ortho_view->set_backbuffer(m_framebuffer);
+	// SDR / non-HDR chain: single late view on the default backbuffer (stock behaviour), or on
+	// the capture target while recording.
+	m_ortho_view->set_backbuffer(drawing_to_avi_target() ? m_avi_target : m_framebuffer);
 	if (m_ortho_view->get_index() == UINT_MAX)
 	{
 		bgfx_view_profile::name(s_current_view, "ui_artwork");

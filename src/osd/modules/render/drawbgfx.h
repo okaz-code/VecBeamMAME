@@ -93,6 +93,7 @@ private:
 	void vertex(ScreenVertex* vertex, float x, float y, float z, uint32_t rgba, float u, float v);
 	void fullscreen_quad(ScreenVertex *v, float width, float height);
 	float overlay_shadow_azimuth_radians() const;
+	bool drawing_to_avi_target() const;
 	void render_avi_quad();
 	void update_recording();
 	bool drain_recording();
@@ -796,7 +797,6 @@ private:
 	std::unique_ptr<bgfx_view> m_ortho_view;
 	uint32_t m_max_view;
 
-	std::unique_ptr<bgfx_view> m_avi_view;
 	std::unique_ptr<avi_write> m_avi_writer;
 	bgfx_target *m_avi_target;
 	bgfx::TextureHandle m_avi_texture;
