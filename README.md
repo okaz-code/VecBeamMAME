@@ -83,6 +83,16 @@ self-contained HTML - open them in a browser.
 
 ---
 
+## Known issues
+
+- **Direct3D 9 (`-bgfx_backend d3d9`) is not usable.**  Vector games show a black
+  screen and may crash on exit, and raster games may crash on start (seen with
+  *Dig Dug*).  The Windows default (`auto`) picks Direct3D 11, so nothing is
+  affected unless you changed it.  If `vbmame.ini` selects `d3d9`, set it to
+  `auto` or `d3d11`.
+
+---
+
 ## Support
 
 **Please do not ask the upstream MAME developers about anything specific to
