@@ -25,8 +25,8 @@ a number.  It is chased by comparing against photographs, video and memory.
 
 ## How close does it get to a real vector monitor?
 
-Colour feels like it has come a reasonable way.  Monochrome is nowhere.
-Perhaps with a display that reaches 3,000 nits and refreshes at 360 Hz?
+It feels like it has come a reasonable way.  Getting any closer will take a display with a
+higher peak brightness and a higher refresh rate.
 
 ## It looks tame next to video of a vector monitor
 
@@ -204,16 +204,24 @@ To choose one yourself: `-video bgfx -bgfx_screen_chains <chain-name>`.
 The former `*-balanced` names are migrated to the standard ones on load, so
 **existing configuration files keep working.**
 
-## Why is MINE STORM the only Vectrex overlay?
+## How are the Vectrex overlays chosen?
 
-**They are a lot of work to make.**  One overlay is a surface colour print, a rear white
-print, the tint of the resin plate and the shape the plate was cut away at, each prepared
-separately and then assembled.
+**The overlay follows the software.**  28 overlays of commercial titles are included in
+`artwork/vectrex`.  Starting a game with `-cart`, from the software list or from the file
+manager selects its overlay; with no cartridge you get MINE STORM's.
 
-MINE STORM's is the most elaborate of the Vectrex overlays, which is part of why it was the
-first one.
+To pick one yourself, open **Video Options** in the menu during a game and choose a view.
+Overlays that belong to the running title come first and are remembered.  The others can be
+used with any software, but only until you quit.
 
-The rest will follow when there is room for it.
+`artwork/vectrex/overlay.txt` is the table that decides this.  Add a line to it to give an
+overlay to a homebrew game or to a ROM file with a different name; the format is explained at
+the top of the file.
+
+- Software with no overlay of its own, homebrew included, starts without one.
+- `artwork` has to be in `artpath`, which it is by default.
+- The overlays were made from scans of the originals, and are not covered by the CC0 license
+  of the rest of the artwork folder (`artwork/vectrex/README.md`).
 
 ## Does it run 256 KB Vectrex ROMs?
 
