@@ -91,6 +91,8 @@ private:
 	};
 
 	void vertex(ScreenVertex* vertex, float x, float y, float z, uint32_t rgba, float u, float v);
+	void fullscreen_quad(ScreenVertex *v, float width, float height);
+	float overlay_shadow_azimuth_radians() const;
 	void render_avi_quad();
 	void update_recording();
 	bool drain_recording();

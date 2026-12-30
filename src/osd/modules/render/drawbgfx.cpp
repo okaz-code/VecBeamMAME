@@ -2240,6 +2240,31 @@ void renderer_bgfx::vertex(ScreenVertex* vertex, float x, float y, float z, uint
 	vertex->m_v = v;
 }
 
+// Six vertices covering the whole view, reading a render target the same way up as it was drawn.
+// OpenGL keeps the first row of a render target at v = 1, so reading it with v running down the
+// screen turns the picture over. The passes used to do that and rely on coming in pairs, which
+// left anything drawn straight into an intermediate target - layout artwork, the UI - inverted.
+void renderer_bgfx::fullscreen_quad(ScreenVertex *v, float width, float height)
+{
+	bool const bottom_left = bgfx::getCaps()->originBottomLeft;
+	float const top = bottom_left ? 1.0f : 0.0f;
+	float const bottom = bottom_left ? 0.0f : 1.0f;
+	vertex(&v[0], 0.0f,  0.0f,   0.0f, 0xffffffff, 0.0f, top);
+	vertex(&v[1], width, 0.0f,   0.0f, 0xffffffff, 1.0f, top);
+	vertex(&v[2], width, height, 0.0f, 0xffffffff, 1.0f, bottom);
+	vertex(&v[3], 0.0f,  0.0f,   0.0f, 0xffffffff, 0.0f, top);
+	vertex(&v[4], width, height, 0.0f, 0xffffffff, 1.0f, bottom);
+	vertex(&v[5], 0.0f,  height, 0.0f, 0xffffffff, 0.0f, bottom);
+}
+
+// Shadow azimuth as the shaders want it: they step through texture space assuming v runs down the
+// screen, so where it runs up the vertical part of the step has to change sign.
+float renderer_bgfx::overlay_shadow_azimuth_radians() const
+{
+	float const radians = m_vs.overlay_shadow_azimuth * std::numbers::pi_v<float> / 180.0f;
+	return bgfx::getCaps()->originBottomLeft ? -radians : radians;
+}
+
 void renderer_bgfx::render_post_screen_quad(int view, render_primitive* prim, bgfx::TransientVertexBuffer* buffer, int32_t screen, int window_index)
 {
 	// allocate_buffer leaves data==nullptr when the transient vertex pool is exhausted (e.g. a large
@@ -2329,18 +2354,7 @@ void renderer_bgfx::render_avi_quad()
 	bgfx::allocTransientVertexBuffer(&buffer, 6, ScreenVertex::ms_decl);
 	auto* vertices = reinterpret_cast<ScreenVertex*>(buffer.data);
 
-	float x[4] = { 0.0f, float(m_avi_bitmap.width()), 0.0f, float(m_avi_bitmap.width()) };
-	float y[4] = { 0.0f, 0.0f, float(m_avi_bitmap.height()), float(m_avi_bitmap.height()) };
-	float u[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
-	float v[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-	uint32_t rgba = 0xffffffff;
-
-	vertex(&vertices[0], x[0], y[0], 0, rgba, u[0], v[0]);
-	vertex(&vertices[1], x[1], y[1], 0, rgba, u[1], v[1]);
-	vertex(&vertices[2], x[3], y[3], 0, rgba, u[3], v[3]);
-	vertex(&vertices[3], x[3], y[3], 0, rgba, u[3], v[3]);
-	vertex(&vertices[4], x[2], y[2], 0, rgba, u[2], v[2]);
-	vertex(&vertices[5], x[0], y[0], 0, rgba, u[0], v[0]);
+	fullscreen_quad(vertices, float(m_avi_bitmap.width()), float(m_avi_bitmap.height()));
 
 	bgfx::setVertexBuffer(0,&buffer);
 	bgfx::setTexture(0, m_gui_effect[PRIMFLAG_GET_BLENDMODE(BLENDMODE_NONE)]->uniform("s_tex")->handle(), m_avi_target->texture());
@@ -3503,8 +3517,7 @@ bool renderer_bgfx::decimate_overlay_caster(uint16_t scale, const float *project
 		bgfx::TransientVertexBuffer buffer;
 		bgfx::allocTransientVertexBuffer(&buffer, 6, ScreenVertex::ms_decl);
 		auto *v = reinterpret_cast<ScreenVertex *>(buffer.data);
-		vertex(&v[0], 0,0,0,0xffffffff,0,0); vertex(&v[1], logical_width,0,0,0xffffffff,1,0); vertex(&v[2], logical_width,logical_height,0,0xffffffff,1,1);
-		vertex(&v[3], 0,0,0,0xffffffff,0,0); vertex(&v[4], logical_width,logical_height,0,0xffffffff,1,1); vertex(&v[5], 0,logical_height,0,0xffffffff,0,1);
+		fullscreen_quad(v, logical_width, logical_height);
 		bgfx::setVertexBuffer(0, &buffer);
 		m_vectrex_overlay_downsample_effect->submit(view);
 		return true;
@@ -3592,8 +3605,7 @@ bool renderer_bgfx::blur_overlay_shadow(float radius_px, uint16_t scale, uint16_
 		bgfx::TransientVertexBuffer buffer;
 		bgfx::allocTransientVertexBuffer(&buffer, 6, ScreenVertex::ms_decl);
 		auto *v = reinterpret_cast<ScreenVertex *>(buffer.data);
-		vertex(&v[0], 0,0,0,0xffffffff,0,0); vertex(&v[1], logical_width,0,0,0xffffffff,1,0); vertex(&v[2], logical_width,logical_height,0,0xffffffff,1,1);
-		vertex(&v[3], 0,0,0,0xffffffff,0,0); vertex(&v[4], logical_width,logical_height,0,0xffffffff,1,1); vertex(&v[5], 0,logical_height,0,0xffffffff,0,1);
+		fullscreen_quad(v, logical_width, logical_height);
 		bgfx::setVertexBuffer(0, &buffer);
 		m_vectrex_overlay_blur_effect->submit(view);
 	}
@@ -3793,7 +3805,9 @@ bool renderer_bgfx::prepare_vectrex_overlay_masks(int window_index)
 			continue;
 		const float rw = std::max(1.0f, logical_width), rh = std::max(1.0f, logical_height);
 		m_vx_screen_rect[0] = prim->bounds.x0 / rw;
-		m_vx_screen_rect[1] = prim->bounds.y0 / rh;
+		// In the masks' own texture space, whose v runs up the window on OpenGL.
+		m_vx_screen_rect[1] = bgfx::getCaps()->originBottomLeft
+				? (1.0f - prim->bounds.y1 / rh) : (prim->bounds.y0 / rh);
 		m_vx_screen_rect[2] = std::max(1.0e-6f, (prim->bounds.x1 - prim->bounds.x0) / rw);
 		m_vx_screen_rect[3] = std::max(1.0e-6f, (prim->bounds.y1 - prim->bounds.y0) / rh);
 		m_vx_screen_rect_valid = true;
@@ -3935,8 +3949,7 @@ bool renderer_bgfx::prepare_vectrex_overlay(bgfx_target *screen_hdr, float seed_
 		bgfx::TransientVertexBuffer buffer;
 		bgfx::allocTransientVertexBuffer(&buffer, 6, ScreenVertex::ms_decl);
 		auto *v = reinterpret_cast<ScreenVertex *>(buffer.data);
-		vertex(&v[0], 0,0,0,0xffffffff,0,0); vertex(&v[1], logical_width,0,0,0xffffffff,1,0); vertex(&v[2], logical_width,logical_height,0,0xffffffff,1,1);
-		vertex(&v[3], 0,0,0,0xffffffff,0,0); vertex(&v[4], logical_width,logical_height,0,0xffffffff,1,1); vertex(&v[5], 0,logical_height,0,0xffffffff,0,1);
+		fullscreen_quad(v, logical_width, logical_height);
 		bgfx::setVertexBuffer(0, &buffer);
 		effect->submit(view);
 		return true;
@@ -4068,7 +4081,7 @@ bool renderer_bgfx::prepare_vectrex_overlay(bgfx_target *screen_hdr, float seed_
 			strength,
 			std::max(0.0f, m_vs.overlay_shadow_gap) * 0.01f,
 			std::max(1.0f, m_vs.overlay_shadow_gap_edge),
-			m_vs.overlay_shadow_azimuth * std::numbers::pi_v<float> / 180.0f };
+			overlay_shadow_azimuth_radians() };
 		float ink[4] = {
 			std::clamp(m_vs.overlay_shadow_ink, 0.0f, 1.0f), std::max(0.0f, m_vs.overlay_shadow_rim_gain), 0.0f, 0.0f };
 		if (bgfx_uniform *const u = m_vectrex_overlay_composite_effect->uniform("u_vx_screen_rect"))
@@ -8716,7 +8729,7 @@ int renderer_bgfx::draw(int update)
 					vx_strength,
 					std::max(0.0f, m_vs.overlay_shadow_gap) * 0.01f,
 					std::max(1.0f, m_vs.overlay_shadow_gap_edge),
-					m_vs.overlay_shadow_azimuth * std::numbers::pi_v<float> / 180.0f };
+					overlay_shadow_azimuth_radians() };
 				const float vx_ink_vals[4] = {
 					std::clamp(m_vs.overlay_shadow_ink, 0.0f, 1.0f),
 					std::max(0.0f, m_vs.overlay_shadow_rim_gain), 0.0f, 0.0f };
@@ -8855,8 +8868,7 @@ int renderer_bgfx::draw(int update)
 			{
 				bgfx::TransientVertexBuffer vb; bgfx::allocTransientVertexBuffer(&vb, 6, ScreenVertex::ms_decl);
 				ScreenVertex *v = reinterpret_cast<ScreenVertex *>(vb.data);
-				vertex(&v[0], 0,0,0,0xffffffff,0,0); vertex(&v[1], w,0,0,0xffffffff,1,0); vertex(&v[2], w,h,0,0xffffffff,1,1);
-				vertex(&v[3], 0,0,0,0xffffffff,0,0); vertex(&v[4], w,h,0,0xffffffff,1,1); vertex(&v[5], 0,h,0,0xffffffff,0,1);
+				fullscreen_quad(v, w, h);
 				bgfx_uniform *p = m_hdr_screen_effect->uniform("u_hdr_params");
 				if (p) { float val[4] = { seed_peak, 0,0,0 }; p->set(val, sizeof(float)*4); p->upload(); }
 				bgfx_uniform *iv = m_hdr_screen_effect->uniform("u_inv_view_dims");
@@ -9010,12 +9022,7 @@ int renderer_bgfx::draw(int update)
 			ScreenVertex *v = reinterpret_cast<ScreenVertex *>(vb.data);
 			const float w = float(s_width[window_index]);
 			const float h = float(s_height[window_index]);
-			vertex(&v[0], 0.0f, 0.0f, 0.0f, 0xffffffff, 0.0f, 0.0f);
-			vertex(&v[1], w,    0.0f, 0.0f, 0xffffffff, 1.0f, 0.0f);
-			vertex(&v[2], w,    h,    0.0f, 0xffffffff, 1.0f, 1.0f);
-			vertex(&v[3], 0.0f, 0.0f, 0.0f, 0xffffffff, 0.0f, 0.0f);
-			vertex(&v[4], w,    h,    0.0f, 0xffffffff, 1.0f, 1.0f);
-			vertex(&v[5], 0.0f, h,    0.0f, 0xffffffff, 0.0f, 1.0f);
+			fullscreen_quad(v, w, h);
 
 			const uint16_t present_view = uint16_t(s_current_view);
 			s_current_view++;
@@ -9153,12 +9160,7 @@ int renderer_bgfx::draw(int update)
 				bgfx::TransientVertexBuffer upscale_vb;
 				bgfx::allocTransientVertexBuffer(&upscale_vb, 6, ScreenVertex::ms_decl);
 				ScreenVertex *uv = reinterpret_cast<ScreenVertex *>(upscale_vb.data);
-				vertex(&uv[0], 0.0f, 0.0f, 0.0f, 0xffffffff, 0.0f, 0.0f);
-				vertex(&uv[1], w,    0.0f, 0.0f, 0xffffffff, 1.0f, 0.0f);
-				vertex(&uv[2], w,    h,    0.0f, 0xffffffff, 1.0f, 1.0f);
-				vertex(&uv[3], 0.0f, 0.0f, 0.0f, 0xffffffff, 0.0f, 0.0f);
-				vertex(&uv[4], w,    h,    0.0f, 0xffffffff, 1.0f, 1.0f);
-				vertex(&uv[5], 0.0f, h,    0.0f, 0xffffffff, 0.0f, 1.0f);
+				fullscreen_quad(uv, w, h);
 
 				const uint16_t upscale_view = uint16_t(s_current_view++);
 				bgfx_view_profile::name(upscale_view, "output_upscale");
@@ -9467,6 +9469,7 @@ bool renderer_bgfx::drain_recording()
 	// so comparing against it consumes requests in submission order and frees their slots.
 	// The comparison is a signed difference so it stays correct across a frame counter wrap.
 	bool wrote_any = false;
+	bool const bottom_left = bgfx::getCaps()->originBottomLeft;
 
 	while (m_avi_readback_count > 0)
 	{
@@ -9478,7 +9481,8 @@ bool renderer_bgfx::drain_recording()
 		int i = 0;
 		for (int y = 0; y < m_avi_bitmap.height(); y++)
 		{
-			uint32_t *dst = &m_avi_bitmap.pix(y);
+			// readTexture hands rows back in memory order, which starts from the bottom on OpenGL
+			uint32_t *dst = &m_avi_bitmap.pix(bottom_left ? (m_avi_bitmap.height() - 1 - y) : y);
 
 			for (int x = 0; x < m_avi_bitmap.width(); x++)
 			{
